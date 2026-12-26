@@ -11,8 +11,13 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod metrics;
 mod symbols;
 
+pub use metrics::{
+    Boolean, BooleanOperator, CallableSyntax, Control, ControlKind, Flow, MetricFacts,
+    ParameterKind, Token, TokenKind,
+};
 pub use symbols::{JsxTag, SyntaxFacts};
 
 use std::{fmt, path::Path};
@@ -119,7 +124,7 @@ impl std::error::Error for ParseError {}
 /// Returns [`ParseError`] for unsupported paths, lengths above `u32::MAX`,
 /// grammar or query initialization failures, absent trees or invalid byte ranges.
 pub fn parse(path: LogicalPath, source: &[u8]) -> Result<ParsedInput, ParseError> {
-    parse_with_query(path, source, IDENTIFIERS, None)
+    parse_with_query(path, source, IDENTIFIERS, |_, _, _| Ok(()))
 }
 
 const IDENTIFIERS: &str = "(identifier) @identifier";
@@ -128,15 +133,32 @@ const IDENTIFIERS: &str = "(identifier) @identifier";
 /// The coverage and [`ParseError`] contract is identical to [`parse`].
 pub fn extract(path: LogicalPath, source: &[u8]) -> Result<(ParsedInput, SyntaxFacts), ParseError> {
     let mut facts = SyntaxFacts::default();
-    let parsed = parse_with_query(path, source, IDENTIFIERS, Some(&mut facts))?;
+    let parsed = parse_with_query(path, source, IDENTIFIERS, |root, text, language| {
+        facts.collect(root, text, language)
+    })?;
     Ok((parsed, facts))
+}
+
+/// Like [`extract`], with measurement facts from the same tree.
+/// Preserves the coverage and [`ParseError`] contract of [`parse`].
+pub fn extract_with_metrics(
+    path: LogicalPath,
+    source: &[u8],
+) -> Result<(ParsedInput, SyntaxFacts, MetricFacts), ParseError> {
+    let mut facts = SyntaxFacts::default();
+    let mut metrics = MetricFacts::default();
+    let parsed = parse_with_query(path, source, IDENTIFIERS, |root, text, language| {
+        facts.collect(root, text, language)?;
+        metrics.collect(root, text)
+    })?;
+    Ok((parsed, facts, metrics))
 }
 
 fn parse_with_query(
     path: LogicalPath,
     source: &[u8],
     pattern: &str,
-    facts: Option<&mut SyntaxFacts>,
+    collect: impl FnOnce(Node<'_>, &str, Language) -> Result<(), SpanError>,
 ) -> Result<ParsedInput, ParseError> {
     let language = Language::for_input(&path, source.len())?;
     let Ok(source) = str::from_utf8(source) else {
@@ -167,11 +189,7 @@ fn parse_with_query(
     let invalid_span = |error| ParseError::InvalidSpan(path.clone(), language, error);
     let diagnostics = recovery_diagnostics(root, source).map_err(invalid_span)?;
     let identifiers = capture_identifiers(&query, root, source).map_err(invalid_span)?;
-    if let Some(facts) = facts {
-        facts
-            .collect(root, source, language)
-            .map_err(invalid_span)?;
-    }
+    collect(root, source, language).map_err(invalid_span)?;
     let status = if root.has_error() {
         InputStatus::Incomplete
     } else {
@@ -264,7 +282,13 @@ mod tests {
         ] {
             let path = LogicalPath::new(file).unwrap();
             let error =
-                parse_with_query(path.clone(), b"", "(nonexistent_node) @id", None).unwrap_err();
+                parse_with_query(
+                    path.clone(),
+                    b"",
+                    "(nonexistent_node) @id",
+                    |_, _, _| Ok(()),
+                )
+                .unwrap_err();
             assert_eq!(error, ParseError::Query(path, language));
         }
     }

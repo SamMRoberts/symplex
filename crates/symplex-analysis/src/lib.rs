@@ -15,8 +15,13 @@
 //! ```
 
 mod bindings;
+mod metrics;
 mod react;
 
+pub use metrics::{
+    CallableMetrics, FileMetrics, Halstead, LineCounts, MEASUREMENT_VERSION, Measurement, Metrics,
+    Unavailable,
+};
 pub use symplex_core::*;
 pub use symplex_parser::{Language, ParseError};
 
@@ -45,9 +50,17 @@ pub struct Analysis {
 /// Returns the parser's path-specific [`ParseError`] if parsing cannot start
 /// or the grammar produces an invalid source range.
 pub fn analyze(path: LogicalPath, source: &[u8]) -> Result<Analysis, ParseError> {
-    let (parsed, mut facts) = symplex_parser::extract(path, source)?;
+    let (parsed, facts) = symplex_parser::extract(path, source)?;
+    assemble(parsed, facts, str::from_utf8(source).ok())
+}
+
+fn assemble(
+    parsed: symplex_parser::ParsedInput,
+    mut facts: symplex_parser::SyntaxFacts,
+    source: Option<&str>,
+) -> Result<Analysis, ParseError> {
     let mut react = react::ReactFacts::default();
-    if let Ok(text) = str::from_utf8(source) {
+    if let Some(text) = source {
         let invalid =
             |error| ParseError::InvalidSpan(parsed.coverage.path.clone(), parsed.language, error);
         let bindings = bindings::resolve(&mut facts, text).map_err(invalid)?;
@@ -66,4 +79,40 @@ pub fn analyze(path: LogicalPath, source: &[u8]) -> Result<Analysis, ParseError>
         components: react.components,
         jsx: react.jsx,
     })
+}
+
+/// Structural facts and measurements of the same source revision.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeasuredAnalysis {
+    pub analysis: Analysis,
+    pub metrics: Metrics,
+}
+
+/// Analyze and measure one input with the same coverage and errors as [`analyze`].
+/// Incomplete inputs retain reliable callable scores and omit whole-file totals.
+/// All reported floating-point values are finite and unrounded.
+///
+/// ```
+/// use symplex_analysis::{analyze_with_metrics, LogicalPath, MEASUREMENT_VERSION};
+///
+/// let source = "fn run() { if a && b { if c { work() } } }";
+/// let result = analyze_with_metrics(LogicalPath::new("lib.rs")?, source.as_bytes())?;
+/// assert_eq!(result.metrics.version, MEASUREMENT_VERSION);
+/// let run = &result.metrics.callables[0];
+/// assert_eq!(run.span, result.analysis.declarations[0].span);
+/// assert_eq!((run.cyclomatic, run.cognitive), (4, 4));
+/// assert_eq!((run.max_nesting, run.max_logical_operators), (2, 1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn analyze_with_metrics(
+    path: LogicalPath,
+    source: &[u8],
+) -> Result<MeasuredAnalysis, ParseError> {
+    let (parsed, facts, syntax) = symplex_parser::extract_with_metrics(path, source)?;
+    let text = str::from_utf8(source).ok();
+    let analysis = assemble(parsed, facts, text)?;
+    let metrics = metrics::measure(syntax, text, analysis.coverage.status).map_err(|error| {
+        ParseError::InvalidSpan(analysis.coverage.path.clone(), analysis.language, error)
+    })?;
+    Ok(MeasuredAnalysis { analysis, metrics })
 }

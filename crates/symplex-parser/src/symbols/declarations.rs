@@ -115,7 +115,7 @@ fn typescript_kind(node: Node<'_>) -> Option<DeclarationKind> {
     })
 }
 
-pub(super) fn bound_callable(node: Node<'_>) -> Option<Node<'_>> {
+pub(crate) fn bound_callable(node: Node<'_>) -> Option<Node<'_>> {
     if node.kind() != "variable_declarator" {
         return None;
     }

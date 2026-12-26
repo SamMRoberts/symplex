@@ -3,7 +3,8 @@ mod jsx;
 mod modules;
 mod uses;
 
-use declarations::{bound_callable, declaration, kind, reliable_header};
+pub(super) use declarations::bound_callable;
+use declarations::{declaration, kind, reliable_header};
 pub use jsx::JsxTag;
 use symplex_core::{
     Branch, ByteSpan, Call, Declaration, DeclarationKind, Export, Import, Reference, SpanError,

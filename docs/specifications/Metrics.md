@@ -1,12 +1,14 @@
 # Metrics
 
-**Planned for D and F.** The following proposed Symplex conventions give implementers testable starting points. Lock each convention down with fixtures before exposing a score. A changed formula requires a measurement version change and baseline compatibility review. Keep raw measurements separate from [enforcement](Quality-Gates.md).
+**Measurement version 1, implemented in D1–D5.** [`symplex_analysis::analyze_with_metrics`](../../crates/symplex-analysis/src/lib.rs) returns structural analysis and measurements for the same input. `metrics.version` covers the counting rules, token classifications, scopes and formulas below. A change to these conventions requires a new version and a baseline compatibility review. Compare only like versions. [Enforcement](Quality-Gates.md) and repository graphs remain future work.
+
+`metrics.callables` contains reliable callable measurements in source order. `metrics.file` holds whole-file values only for complete coverage. A damaged callable is skipped with its contents. Reliable siblings remain measurable. Failed decoding yields no callable results. See the [architecture decision](../decisions/007-Measurements.md).
 
 ## Per callable
 
 Measure functions, methods, closures, arrow functions, and components. Give nested callables their own control-flow counts. A function with a callback containing a single `if` scores 1 for outer cyclomatic complexity and 2 for the callback. The physical span of the parent still includes the callback.
 
-| Metric | Proposed counting rule |
+| Metric | Counting rule |
 | --- | --- |
 | Cyclomatic | Start at 1. Add one per conditional branch test, loop, non-default switch case, non-fallback match arm, catch, ternary, and short-circuit Boolean operator. Exclude plain else, Rust `?`, optional chaining and nullish coalescing. |
 | Cognitive | Start at 0. Add 1 plus current nesting for each conditional, loop, catch, ternary, and whole match or switch. Count an else-if at its original depth. Add one per run of like Boolean operators in a condition. Ignore plain returns. |
@@ -15,11 +17,33 @@ Measure functions, methods, closures, arrow functions, and components. Give nest
 | Parameters | Count declared value parameters. A destructured pattern or rest parameter counts once. Exclude a Rust receiver and TypeScript's type-only `this`. |
 | Logical operators | Return the maximum count of `&&` and `\|\|` in any single condition, including parenthesized subexpressions. Exclude operators in nested callable bodies. |
 
-For `if a && b { if c { work() } }` inside a Rust function, cyclomatic complexity is 4, cognitive complexity is 4 (outer test 1, Boolean run 1, inner test 2), nesting is 2, and the maximum logical count is 1. Pair it with the TypeScript equivalent. Test JSX short-circuit expressions separately from explicit branch conditions.
+For `if a && b { if c { work() } }` inside a Rust function, cyclomatic complexity is 4, cognitive complexity is 4 (outer test 1, Boolean run 1, inner test 2), nesting is 2, and the maximum logical count is 1. The [paired fixtures](../../crates/symplex-analysis/tests/metrics.rs) verify the same scores in TypeScript.
+
+### Callable boundaries and branches
+
+- Count only callables with bodies. Use the [declaration span](Symbols.md#declarations-and-scopes) for a named function, method or directly bound arrow or function expression. A variable declarator begins at its name, excluding surrounding `export const`. Anonymous callbacks and Rust closures use their expression span. Parameter lists ignore comments, attributes and trailing commas. A single arrow parameter needs no parentheses.
+- Count each `if` and `else if` test. A plain `else` adds no test. An `else if` replaces the preceding test at its current depth. A new `if` inside an explicit else block is nested. Loops include unconditional Rust `loop` and TypeScript `do` bodies. Only `catch` adds a control level in a try statement.
+- A match or switch contributes one control structure for nesting and cognitive scoring. Cyclomatic scoring counts cases individually. A bare Rust wildcard contributes no pattern test. Other written patterns count once per arm, without type inference. A guard adds its own conditional test nested in the match. TypeScript default clauses add no test.
+- Each `&&` or `||` in a binary expression or Rust let chain contributes one cyclomatic decision. Only explicit predicates on branches, loops, ternaries and guards contribute to the logical maximum and cognitive Boolean runs. Group operators by their nearest condition in source order, ignoring parentheses. In `a && (b && c || d) && e` there are four operators and three runs. In `<div>{ok && <Card/>}</div>` the expression adds one decision, zero runs and zero control depth. Neither closure delimiters nor Rust double borrows are Boolean operators.
 
 ## Maintainability
 
-Use a per-language token table with fixture examples. Classify operators and operands consistently, ignore comments and whitespace, and publish the token counts alongside derived values. At minimum, test assignment, repeated identifiers, literals, and language-specific operators.
+Each callable uses its own decisions, tokens and code lines, excluding nested callable spans. Parent physical length still includes nested code. A line shared by two callables can contribute code to both. File counts classify each physical line and token once across the entire input. File cyclomatic complexity is the sum of the callable scores, with a minimum baseline of one, plus decisions outside callables.
+
+### Version 1 token table
+
+Classify grammar tokens by exact spelling after trimming surrounding whitespace. Keep distinct operator and operand vocabularies. Each row extends the shared conventions. See the [parser token classes](../../crates/symplex-parser/src/metrics/tokens.rs) and [hand-counted cases](../../crates/symplex-analysis/tests/maintainability.rs).
+
+| Dialect | Operands | Operators and example counts `(n1, n2, N1, N2)` |
+| --- | --- | --- |
+| All | Identifiers, property and type names, numbers, Booleans and quoted strings | Remaining keywords and symbols except the separators below. `a = b + a; b = a;` gives `(2, 2, 3, 5)`. |
+| Rust | Primitive types, fields, metavariables, `self`, `super`, `crate`, character and raw string literals | Includes `fn`, `let`, `::`, `->` and `?`. `fn f() { let x = x + 1; x?; }` gives `(5, 3, 5, 5)`. Macro tokens are lexical only. |
+| TypeScript | Predefined types, `this`, `super`, `null`, `undefined`, regex literals and individual template text or escape fragments | Includes `=>`, `?.`, `??` and the template substitution opener. `foo?.x ?? "//text";` gives `(2, 3, 2, 3)`. |
+| TSX | TypeScript operands plus tag and attribute names, nonblank JSX text and character references | TypeScript operators plus tag delimiters such as `<`, `</`, `>` and `/>`. `const view = <Card id={1}>Hello</Card>;` gives `(5, 5, 7, 6)`. |
+
+Ignore whitespace, comments, parentheses, braces, square brackets, commas, semicolons and backticks in Halstead counts. Separators still mark code lines. Quoted strings and regular expressions are single tokens even when they contain comment markers. Treat shebangs as comments. Inspect each nonblank line of a multiline token. LF and CRLF both end a line. A comment followed by code on the same line counts as code.
+
+### Derived measures
 
 - Let `n1` and `n2` count distinct operators and operands. Let `N1` and `N2` count their occurrences. Vocabulary is `n1 + n2` and length is `N1 + N2`.
 - [Halstead measures](https://radon.readthedocs.io/en/latest/intro.html) use volume `V = length × log2(vocabulary)`, difficulty `D = (n1 / 2) × (N2 / n2)`, and effort `D × V`. Counts `(2, 2, 3, 5)` yield volume 16, difficulty 2.5, and effort 40.
@@ -27,7 +51,11 @@ Use a per-language token table with fixture examples. Classify operators and ope
 - The code-to-comment ratio is code lines divided by comment-only lines. Exclude blanks and count mixed lines as code. Keep both counts.
 - Return an unavailable value with a reason for invalid logarithms or zero divisors. Never serialize infinity or NaN. Compare unrounded values and round only for display.
 
+For the two assignments above on separate code lines with no callables, `V = 16`, `G = 1` and `L = 2` give an index of approximately 84.8675756253. Tests use an absolute tolerance of `1e-10`. The index is clamped to [0, 100]. `Measurement` is a result with a finite number or a typed reason. No code lines, empty vocabulary, zero volume, no operands and no comment-only lines are distinct cases. Volume zero is valid for a single-symbol vocabulary but cannot be used in a logarithm. Effort requires both volume and difficulty.
+
 ## Repository graph
+
+**Planned for F.**
 
 A node is a repository file. An edge points from an importer to a uniquely resolved internal dependency. Deduplicate edges and keep unresolved and external imports separate. Exclude speculative call targets. Describe the supported path-resolution rules in F1 fixtures.
 

@@ -2,7 +2,7 @@
 
 Symplex is a Rust project for exploring symbols, measuring complexity, and identifying code quality issues with Tree-sitter. The planned engine will serve developers, coding agents, CI, and Rust applications.
 
-**Current status — Symbol extraction and structural relationships (C1–C4).** [symplex-analysis](crates/symplex-analysis/src/lib.rs) analyzes a Rust, TypeScript or TSX buffer. It returns declarations, references, calls, imports, exports, JSX uses and hook evidence alongside coverage and diagnostics. See the [symbol contracts](docs/specifications/Symbols.md#extracted-records) for scope and recovery limits.
+**Current status — Complexity and maintainability (D1–D5).** [symplex-analysis](crates/symplex-analysis/src/lib.rs) analyzes a Rust, TypeScript or TSX buffer. Use `analyze` for [symbols and relationships](docs/specifications/Symbols.md#extracted-records) or `analyze_with_metrics` to also measure callable shape, complexity, Halstead counts, code and comment lines, and maintainability. Both return coverage and diagnostics. See the [measurement conventions](docs/specifications/Metrics.md) for examples and limits.
 
 The CLI reports its version. All other invocations, including `scan .`, print a diagnostic to stderr and exit with code 2.
 
@@ -20,7 +20,7 @@ The version command prints `symplex 0.1.0`. See the [test guide](docs/Testing-St
 
 ## Start contributing
 
-Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md). The next planned task is **D1**, measuring callable shape.
+Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md). The next planned task is **E1**, reporting threshold findings.
 
 | Document | Use it to |
 | --- | --- |
