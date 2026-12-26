@@ -1,6 +1,6 @@
 # Parsing and symbols
 
-**Source locations are implemented in A1–A2.** Language selection and extraction are planned for B–C. [Architecture](../Architecture.md) defines the owners.
+**Source locations and parsing are implemented through B4.** Symbol classification and relationships are planned for C. [Architecture](../Architecture.md) defines the owners.
 
 ## Source locations
 
@@ -10,7 +10,7 @@ In `aé\nx` the span for `é` is `[1, 3)`. Byte 2 is invalid as a start. Byte 4 
 
 `LogicalPath` preserves spelling and compares names case-sensitively. Supply UTF-8 names separated by `/`, without drive prefixes, backslashes, NULs, or empty, `.` or `..` components. This check performs no filesystem access. `SourceLocation::positions` and `ByteSpan::slice` recheck offsets against the supplied text.
 
-In B3, invalid UTF-8 must produce a file-level diagnostic and incomplete coverage before span construction.
+Invalid UTF-8 produces a file-level `InvalidUtf8` diagnostic before span construction. The file has `Failed` status and no captures, so aggregate coverage is incomplete.
 
 ## Language selection
 
@@ -20,9 +20,11 @@ In B3, invalid UTF-8 must produce a file-level diagnostic and incomplete coverag
 | `.ts` | TypeScript | A type assertion such as `<User>value` and an exported arrow function |
 | `.tsx` | TSX | A component returning `<User />` and a hook call |
 
-The [TypeScript grammar crate](https://docs.rs/tree-sitter-typescript/latest/tree_sitter_typescript/) includes both dialects. Check grammar loading and query compilation for each supported language. Unsupported file types are outside discovery scope. An explicitly requested unsupported file needs an actionable diagnostic.
+The [TypeScript grammar crate](https://docs.rs/tree-sitter-typescript/latest/tree_sitter_typescript/) includes both dialects. [The parser](../../crates/symplex-parser/src/lib.rs) selects by exact, case-sensitive extension. Unsupported file types are outside discovery scope. An unsupported explicit path returns `ParseError::UnsupportedExtension`. Inputs larger than `u32::MAX` bytes exceed Tree-sitter's byte range and return `ParseError::InputTooLarge`.
 
-Check both unexpected syntax and inserted missing tokens during [Tree-sitter recovery](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/1-syntax.html#the-missing-node). Keep unaffected declarations when reliable. Mark damaged regions and the file incomplete, and avoid definite claims about those regions.
+The parser compiles `(identifier) @identifier` separately against each selected grammar. It returns the checked byte ranges of non-missing matches in source order. A successful query can yield an empty vector. A query compilation failure returns `ParseError::Query` with the path and language.
+
+During [Tree-sitter recovery](https://tree-sitter.github.io/tree-sitter/using-parsers/queries/1-syntax.html#the-missing-node), error nodes produce `UnexpectedSyntax` and inserted tokens produce zero-width `MissingToken` diagnostics. Coverage is `Incomplete` even when the tree yields identifiers. Preserve reliable neighboring facts and avoid definite claims about damaged regions.
 
 ## Extracted records
 

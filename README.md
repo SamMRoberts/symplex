@@ -2,11 +2,11 @@
 
 Symplex is a Rust project for exploring symbols, measuring complexity, and identifying code quality issues with Tree-sitter. The planned engine will serve developers, coding agents, CI, and Rust applications.
 
-**Current status — shared contracts (A1–A3).** [symplex-core](crates/symplex-core/src/lib.rs) provides checked UTF-8 spans, logical paths, display positions, diagnostics, and coverage. The CLI reports its version. All other invocations, including `scan .`, print a diagnostic to stderr and exit with code 2.
+**Current status — Tree-sitter integration (B1–B4).** [symplex-parser](crates/symplex-parser/src/lib.rs) parses Rust, TypeScript and TSX buffers. It returns identifier spans, diagnostics and coverage using [symplex-core](crates/symplex-core/src/lib.rs). The CLI reports its version. All other invocations, including `scan .`, print a diagnostic to stderr and exit with code 2.
 
 ## Build and check
 
-Use stable Rust with edition 2024 support, Cargo, rustfmt, and Clippy. If you manage Rust with rustup, install the components with `rustup component add rustfmt clippy`. Run from the repository root.
+Use current stable Rust, Cargo, rustfmt, Clippy and a C11 compiler for the Tree-sitter runtime and grammars. If you manage Rust with rustup, install the components with `rustup component add rustfmt clippy`. Run from the repository root.
 
 ```sh
 cargo build --workspace --locked
@@ -18,7 +18,7 @@ The version command prints `symplex 0.1.0`. See the [test guide](docs/Testing-St
 
 ## Start contributing
 
-Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md). The next planned task is **B1**, parsing a Rust source buffer. A typical assignment is “Implement only B1 from the development plan, run its checks, and report the evidence.”
+Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md). The next planned task is **C1**, exposing Rust declarations through the library.
 
 | Document | Use it to |
 | --- | --- |

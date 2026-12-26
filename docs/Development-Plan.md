@@ -1,6 +1,6 @@
 # Symplex development plan
 
-**Current status.** Milestone A (A1–A3) is implemented in `symplex-core`. The next task is **B1**. Scanner functionality first reaches the CLI in G3.
+**Current status.** Milestones A (A1–A3) and B (B1–B4) are implemented in `symplex-core` and `symplex-parser`. The next task is **C1**. Scanner functionality first reaches the CLI in G3.
 
 ## Assign one task
 
