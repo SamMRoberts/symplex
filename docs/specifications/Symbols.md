@@ -1,12 +1,16 @@
 # Parsing and symbols
 
-**Planned for A–C.** Use these contracts to write fixtures before introducing parser dependencies. [Architecture](../Architecture.md) defines the owners.
+**Source locations are implemented in A1–A2.** Language selection and extraction are planned for B–C. [Architecture](../Architecture.md) defines the owners.
 
 ## Source locations
 
 Use repository-relative logical paths and half-open UTF-8 byte ranges `[start, end)`. Permit an empty range at a valid character boundary, including end of file. Reject reversed ranges, offsets inside a code point, and offsets beyond the input. Keep byte offsets canonical across renderers. Display positions use one-based lines and one-based Unicode scalar columns. Count a tab as one scalar and CRLF as one line ending.
 
-In `aé\nx` the span for `é` is `[1, 3)`. Byte 2 is invalid as a start. Byte 4 is line 2, column 1. A missing token can have a zero-width span. Invalid UTF-8 produces a file diagnostic with incomplete coverage.
+In `aé\nx` the span for `é` is `[1, 3)`. Byte 2 is invalid as a start. Byte 4 is line 2, column 1. A missing token can have a zero-width span. The boundary between CR and LF displays at the end of the preceding line. After LF, the next line begins at column 1, even at EOF.
+
+`LogicalPath` preserves spelling and compares names case-sensitively. Supply UTF-8 names separated by `/`, without drive prefixes, backslashes, NULs, or empty, `.` or `..` components. This check performs no filesystem access. `SourceLocation::positions` and `ByteSpan::slice` recheck offsets against the supplied text.
+
+In B3, invalid UTF-8 must produce a file-level diagnostic and incomplete coverage before span construction.
 
 ## Language selection
 

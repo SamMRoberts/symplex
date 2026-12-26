@@ -1,6 +1,6 @@
 # Symplex development plan
 
-**Starting point.** The scaffold builds and reports a version. All tasks below start unimplemented. Begin with **A1**. Scanner functionality first reaches the CLI in G3.
+**Current status.** Milestone A (A1–A3) is implemented in `symplex-core`. The next task is **B1**. Scanner functionality first reaches the CLI in G3.
 
 ## Assign one task
 
@@ -23,7 +23,7 @@ Start with the specified failing test. Run the task's package command and confir
 
 ## A Shared contracts
 
-[Source locations](specifications/Symbols.md)
+[Source locations](specifications/Symbols.md#source-locations) and [coverage](specifications/Reporting.md#input-coverage)
 
 ### A1 — Represent UTF-8 source ranges
 

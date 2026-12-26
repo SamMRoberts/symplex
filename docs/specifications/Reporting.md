@@ -1,6 +1,12 @@
 # Configuration and reports
 
-**Planned for G and H.** The current executable only supports `--version`. The following is an illustrative design for the future scan command. It is not an active configuration file or a stable wire format.
+**Input coverage is implemented in A3.** Configuration and reports are planned for G and H. The current executable only supports `--version`. The scan example illustrates a proposed wire format.
+
+## Input coverage
+
+Supply one `InputCoverage` per [logical path](Symbols.md#source-locations) to `Coverage::new`. Duplicate paths return `DuplicateInput`. A `Complete` input finished processing and an `Excluded` input was deliberately skipped. An `Incomplete` input can retain useful facts. A `Failed` input has no usable results. Either of the latter two makes `is_complete()` false. Callers must account for every input, including unreadable files.
+
+`Coverage::diagnostics()` pairs each diagnostic with its path, ordered by path, byte start, byte end, then diagnostic code. File-level diagnostics precede spans within a path. A diagnostic carries a typed code and an optional byte span. It retains no source buffer or excerpt.
 
 ## Inputs and policy
 

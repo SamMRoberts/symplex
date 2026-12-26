@@ -2,7 +2,7 @@
 
 Symplex is a Rust project for exploring symbols, measuring complexity, and identifying code quality issues with Tree-sitter. The planned engine will serve developers, coding agents, CI, and Rust applications.
 
-**Current status — workspace scaffold.** The CLI reports its version. All other invocations, including `scan .`, print a diagnostic to stderr and exit with code 2. The three libraries contain crate documentation only. No scanner tasks have shipped.
+**Current status — shared contracts (A1–A3).** [symplex-core](crates/symplex-core/src/lib.rs) provides checked UTF-8 spans, logical paths, display positions, diagnostics, and coverage. The CLI reports its version. All other invocations, including `scan .`, print a diagnostic to stderr and exit with code 2.
 
 ## Build and check
 
@@ -18,7 +18,7 @@ The version command prints `symplex 0.1.0`. See the [test guide](docs/Testing-St
 
 ## Start contributing
 
-Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md). The first planned task is **A1**, which defines source ranges for UTF-8 text. A typical assignment is “Implement only A1 from the development plan, run its checks, and report the evidence.”
+Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md). The next planned task is **B1**, parsing a Rust source buffer. A typical assignment is “Implement only B1 from the development plan, run its checks, and report the evidence.”
 
 | Document | Use it to |
 | --- | --- |
