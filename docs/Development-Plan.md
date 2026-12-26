@@ -1,6 +1,6 @@
 # Symplex development plan
 
-**Current status.** Milestones A (A1–A3), B (B1–B4), C (C1–C4) and D (D1–D5) are implemented. The [single-input library](../crates/symplex-analysis/src/lib.rs) exposes structural facts and versioned metrics. The next task is **E1**. Scanner functionality first reaches the CLI in G3.
+**Current status.** Milestones A (A1–A3), B (B1–B4), C (C1–C4), D (D1–D5) and E (E1–E5) are implemented. The [single-input library](../crates/symplex-analysis/src/lib.rs) exposes structural facts, versioned metrics and [local findings](specifications/Rules.md). The next task is **F1**. Scanner functionality first reaches the CLI in G3.
 
 ## Assign one task
 

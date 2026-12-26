@@ -11,7 +11,7 @@ use symplex_core::{
 };
 use tree_sitter::Node;
 
-use super::{Language, checked_span};
+use super::{Language, LocalFacts, RustMethod, checked_span, local};
 
 /// Owned syntax facts scoped to the accompanying parsed input.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -38,6 +38,8 @@ struct Context {
     function_scope: ByteSpan,
     caller: Option<ByteSpan>,
     branch: Option<Branch>,
+    in_test: bool,
+    annotation: Option<ByteSpan>,
 }
 
 impl Context {
@@ -62,6 +64,38 @@ impl Context {
         Ok(Some(self))
     }
 
+    fn annotation_facts(
+        &mut self,
+        node: Node<'_>,
+        source: &str,
+        facts: &mut LocalFacts,
+    ) -> Result<(), SpanError> {
+        match node.kind() {
+            "type_annotation"
+            | "opting_type_annotation"
+            | "adding_type_annotation"
+            | "omitting_type_annotation"
+            | "type_predicate_annotation" => {
+                self.annotation = if node.has_error() {
+                    None
+                } else {
+                    Some(checked_span(node, source)?)
+                };
+            }
+            "predefined_type" if !node.has_error() => {
+                if let Some(annotation) = self.annotation {
+                    facts.annotated_types.push(local::AnnotatedType {
+                        span: checked_span(node, source)?,
+                        annotation,
+                        owner: self.scope.max(self.caller),
+                    });
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     fn enter_callable(&mut self, span: ByteSpan) {
         self.branch = None;
         self.caller = Some(span);
@@ -76,6 +110,7 @@ impl SyntaxFacts {
         root: Node<'_>,
         source: &str,
         language: Language,
+        mut local: Option<&mut LocalFacts>,
     ) -> Result<(), SpanError> {
         // Keep nesting on the heap and restore the enclosing scope at each sibling.
         let mut cursor = root.walk();
@@ -88,13 +123,16 @@ impl SyntaxFacts {
             non_reference: None,
             caller: None,
             branch: None,
+            in_test: false,
+            annotation: None,
         };
         loop {
             let node = cursor.node();
             if node.is_named()
                 && !node.is_error()
                 && !node.is_missing()
-                && let Some(inner) = self.visit(node, source, language, context)?
+                && let Some(inner) =
+                    self.visit(node, source, language, context, local.as_deref_mut())?
                 && cursor.goto_first_child()
             {
                 parents.push(context);
@@ -117,15 +155,27 @@ impl SyntaxFacts {
         source: &str,
         language: Language,
         mut context: Context,
+        mut local: Option<&mut LocalFacts>,
     ) -> Result<Option<Context>, SpanError> {
         if language != Language::Rust {
             context.branch = jsx::branch(node, source)?.or(context.branch);
+            if let Some(facts) = local.as_deref_mut() {
+                context.annotation_facts(node, source, facts)?;
+            }
+        } else if local.is_some() && !context.in_test {
+            context.in_test = local::test_scope(node, source)?;
         }
         if let Some(kind) = kind(node, language) {
             if node.has_error() && !reliable_header(node, kind) {
                 return Ok(None);
             }
             if let Some(item) = declaration(node, source, kind, context.scope)? {
+                if let Some(facts) = local
+                    && node.kind() == "function_item"
+                    && let Some(body) = local::macro_body(node, item.span, context.in_test, source)?
+                {
+                    facts.macro_bodies.push(body);
+                }
                 self.declare(item, &mut context);
             }
             return Ok(Some(context));
@@ -144,7 +194,19 @@ impl SyntaxFacts {
                 return Ok(None);
             }
             "call_expression" | "new_expression" if !node.has_error() => {
-                self.call(node, source, context)?
+                let call_index = self.calls.len();
+                self.call(node, source, context)?;
+                if let Some(facts) = local
+                    && language == Language::Rust
+                    && self.calls.len() > call_index
+                    && local::empty_method(node)
+                {
+                    facts.empty_methods.push(RustMethod {
+                        call_index,
+                        owner: context.caller.or(context.scope),
+                        in_test: context.in_test,
+                    });
+                }
             }
             "identifier"
             | "type_identifier"

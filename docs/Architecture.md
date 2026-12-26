@@ -1,6 +1,6 @@
 # Symplex architecture
 
-The [workspace](../Cargo.toml) builds the shared core contracts, a single-input parser, a structural analysis library and a version-only CLI. The parser depends on core, the Tree-sitter runtime and the Rust and TypeScript grammar crates. Analysis depends on core and parser. It associates local bindings, identifies React relationships and calculates [versioned metrics](specifications/Metrics.md). Reporting and rules remain [future work](Development-Plan.md).
+The [workspace](../Cargo.toml) builds the shared core contracts, a single-input parser, a structural analysis library and a version-only CLI. The parser depends on core, the Tree-sitter runtime and the Rust and TypeScript grammar crates. Analysis depends on core and parser. It associates local bindings, identifies React relationships, calculates [versioned metrics](specifications/Metrics.md) and evaluates [local rules](specifications/Rules.md). Repository graphs and reporting remain [future work](Development-Plan.md).
 
 ## Ownership
 
@@ -33,7 +33,7 @@ CLI → inputs + policy → analysis → parser → language-specific syntax
 3. Analysis uses local facts to compute measurements and run local rules. Build repository-wide relationships only from supported evidence. Retain compact facts for cross-file work.
 4. Return ordered results with coverage and diagnostics. Compare results under the selected policy when requested. The CLI selects a renderer and exit code.
 
-For example, a TSX component calls an imported `useState` inside an `if`. The parser records the import, call span, and conditional context. Analysis identifies the hook binding. The planned E4 rule will evaluate this evidence. A developer sees the location and reason, an agent gets a structured finding, and CI compares that same finding with the baseline. If the binding is uncertain, preserve that uncertainty through all three outputs.
+For example, a TSX component calls an imported `useState` inside an `if`. The parser records the import, call span, and conditional context. Analysis identifies the hook binding. The E4 rule uses the binding and branch to return a structured finding. An unresolved state binding yields a rule diagnostic. Future renderers and baseline comparisons must preserve this distinction.
 
 ## Failure boundaries
 
@@ -51,5 +51,6 @@ For example, a TSX component calls an imported `useState` inside an `if`. The pa
 - [005 — Single-input parser results](decisions/005-Parser-Results.md)
 - [006 — Single-input symbol analysis](decisions/006-Symbol-Analysis.md)
 - [007 — Versioned single-input metrics](decisions/007-Measurements.md)
+- [008 — Single-input local checks](decisions/008-Local-Checks.md)
 
 When a decision changes, link the superseding record from the earlier one and update the affected tasks and specifications.

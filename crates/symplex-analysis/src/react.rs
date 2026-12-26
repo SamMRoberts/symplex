@@ -43,6 +43,23 @@ pub(super) fn classify(
     Ok(result)
 }
 
+/// Walk nested declaration spans once. Supply byte positions in source order.
+pub(super) fn enclosing(
+    declarations: &[Declaration],
+) -> impl FnMut(usize) -> Option<ByteSpan> + '_ {
+    let mut starts = declarations.iter().map(|d| d.span).peekable();
+    let mut enclosing = Vec::new();
+    move |position| {
+        while let Some(span) = starts.next_if(|span| span.start() <= position) {
+            enclosing.push(span);
+        }
+        while enclosing.last().is_some_and(|span| span.end() <= position) {
+            enclosing.pop();
+        }
+        enclosing.last().copied()
+    }
+}
+
 fn jsx_uses(
     components: &[Declaration],
     tags: &[symplex_parser::JsxTag],
@@ -52,18 +69,8 @@ fn jsx_uses(
     let mut result = Vec::with_capacity(tags.len());
     // A callback changes the caller, but JSX inside it may still belong to
     // the surrounding component. Both sequences are in source order.
-    let mut starts = components.iter().map(|d| d.span).peekable();
-    let mut enclosing = Vec::new();
+    let mut component_at = enclosing(components);
     for tag in tags {
-        while let Some(span) = starts.next_if(|span| span.start() <= tag.span.start()) {
-            enclosing.push(span);
-        }
-        while enclosing
-            .last()
-            .is_some_and(|span| span.end() <= tag.span.start())
-        {
-            enclosing.pop();
-        }
         let (kind, target) = if tag.intrinsic {
             (JsxKind::Intrinsic, Target::Unknown)
         } else {
@@ -77,7 +84,7 @@ fn jsx_uses(
             name: tag.name,
             kind,
             target,
-            component: enclosing.last().copied(),
+            component: component_at(tag.span.start()),
             caller: tag.caller,
         });
     }

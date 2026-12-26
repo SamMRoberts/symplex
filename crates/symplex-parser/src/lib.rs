@@ -11,8 +11,11 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod local;
 mod metrics;
 mod symbols;
+
+pub use local::{AnnotatedType, LocalFacts, MacroBody, RustMethod};
 
 pub use metrics::{
     Boolean, BooleanOperator, CallableSyntax, Control, ControlKind, Flow, MetricFacts,
@@ -134,7 +137,7 @@ const IDENTIFIERS: &str = "(identifier) @identifier";
 pub fn extract(path: LogicalPath, source: &[u8]) -> Result<(ParsedInput, SyntaxFacts), ParseError> {
     let mut facts = SyntaxFacts::default();
     let parsed = parse_with_query(path, source, IDENTIFIERS, |root, text, language| {
-        facts.collect(root, text, language)
+        facts.collect(root, text, language, None)
     })?;
     Ok((parsed, facts))
 }
@@ -145,13 +148,32 @@ pub fn extract_with_metrics(
     path: LogicalPath,
     source: &[u8],
 ) -> Result<(ParsedInput, SyntaxFacts, MetricFacts), ParseError> {
+    collect_metrics(path, source, None)
+}
+
+fn collect_metrics(
+    path: LogicalPath,
+    source: &[u8],
+    local: Option<&mut LocalFacts>,
+) -> Result<(ParsedInput, SyntaxFacts, MetricFacts), ParseError> {
     let mut facts = SyntaxFacts::default();
     let mut metrics = MetricFacts::default();
     let parsed = parse_with_query(path, source, IDENTIFIERS, |root, text, language| {
-        facts.collect(root, text, language)?;
+        facts.collect(root, text, language, local)?;
         metrics.collect(root, text)
     })?;
     Ok((parsed, facts, metrics))
+}
+
+/// Like [`extract_with_metrics`], including extra syntax for local checks.
+/// Preserves the coverage and [`ParseError`] contract of [`parse`].
+pub fn extract_for_checks(
+    path: LogicalPath,
+    source: &[u8],
+) -> Result<(ParsedInput, SyntaxFacts, MetricFacts, LocalFacts), ParseError> {
+    let mut local = LocalFacts::default();
+    let (parsed, facts, metrics) = collect_metrics(path, source, Some(&mut local))?;
+    Ok((parsed, facts, metrics, local))
 }
 
 fn parse_with_query(

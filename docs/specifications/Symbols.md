@@ -49,7 +49,7 @@ A damaged callable is skipped along with its parameters and body. A module, impl
 
 Uppercase functions and bound arrows returning JSX are component candidates. A capitalized helper returning a number is excluded. Each named opening or self-closing tag has one JSX use. Fragments can establish a JSX return without adding a name. Lowercase and hyphenated simple tags are intrinsic. Component references retain the root identifier's lexical binding when available, the immediate caller and the enclosing component candidate, including across a nested callback.
 
-A hook-shaped name (`use` or `use` followed by an uppercase letter or digit) provides tentative evidence. A named import from `react`, including an alias, or a hook accessed on a default or namespace React import supplies binding evidence. This describes the written import only. A shadowed import cannot establish that evidence. Calls retain the nearest enclosing conditional arm, short-circuit right operand, switch case or loop body. A new callable resets this context. Rule decisions are deferred to E4.
+A hook-shaped name (`use` or `use` followed by an uppercase letter or digit) provides tentative evidence. A named import from `react`, including an alias, or a hook accessed on a default or namespace React import supplies binding evidence. This describes the written import only. A shadowed import cannot establish that evidence. Calls retain the nearest enclosing conditional arm, short-circuit right operand, switch case or loop body. A new callable resets this context. [E4](Rules.md#syntax-checks) uses the import and branch evidence for conditional state findings.
 
 ### Limits
 

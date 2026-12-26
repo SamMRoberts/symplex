@@ -2,7 +2,9 @@
 
 Symplex is a Rust project for exploring symbols, measuring complexity, and identifying code quality issues with Tree-sitter. The planned engine will serve developers, coding agents, CI, and Rust applications.
 
-**Current status — Complexity and maintainability (D1–D5).** [symplex-analysis](crates/symplex-analysis/src/lib.rs) analyzes a Rust, TypeScript or TSX buffer. Use `analyze` for [symbols and relationships](docs/specifications/Symbols.md#extracted-records) or `analyze_with_metrics` to also measure callable shape, complexity, Halstead counts, code and comment lines, and maintainability. Both return coverage and diagnostics. See the [measurement conventions](docs/specifications/Metrics.md) for examples and limits.
+**Current status — Local anti-pattern checks (E1–E5).** [symplex-analysis](crates/symplex-analysis/src/lib.rs) accepts one Rust, TypeScript or TSX buffer. Use `analyze` for [symbols and relationships](docs/specifications/Symbols.md#extracted-records), `analyze_with_metrics` for [measurements](docs/specifications/Metrics.md), or `check` for both plus [local findings](docs/specifications/Rules.md). All three preserve input coverage and diagnostics.
+
+`RuleOptions::default()` checks Rust `.unwrap()` calls and placeholder bodies, TypeScript `any` annotations and conditional React `useState` calls. Set individual callable limits to enable metric warnings. See the [executable example](crates/symplex-analysis/src/rules.rs).
 
 The CLI reports its version. All other invocations, including `scan .`, print a diagnostic to stderr and exit with code 2.
 
@@ -20,7 +22,7 @@ The version command prints `symplex 0.1.0`. See the [test guide](docs/Testing-St
 
 ## Start contributing
 
-Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md). The next planned task is **E1**, reporting threshold findings.
+Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md). The next planned task is **F1**, building the internal dependency graph.
 
 | Document | Use it to |
 | --- | --- |
@@ -28,7 +30,7 @@ Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md)
 | [Engineering standards](docs/Engineering-Standards.md) | Review Rust changes and apply complexity guidelines |
 | [Symbols](docs/specifications/Symbols.md) | Understand parsing, locations, React, and uncertain references |
 | [Metrics](docs/specifications/Metrics.md) | Compare counting rules and worked examples |
-| [Rules](docs/specifications/Rules.md) | Design findings and counterexamples |
+| [Rules](docs/specifications/Rules.md) | Configure local checks and interpret findings |
 | [Reports and configuration](docs/specifications/Reporting.md) | Plan shared results and machine-readable output |
 | [Quality gates](docs/specifications/Quality-Gates.md) | Evaluate regressions, missing coverage, and exit codes |
 

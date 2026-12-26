@@ -17,11 +17,13 @@
 mod bindings;
 mod metrics;
 mod react;
+mod rules;
 
 pub use metrics::{
     CallableMetrics, FileMetrics, Halstead, LineCounts, MEASUREMENT_VERSION, Measurement, Metrics,
     Unavailable,
 };
+pub use rules::{CheckedAnalysis, Limits, RuleDiagnostic, RuleOptions, check};
 pub use symplex_core::*;
 pub use symplex_parser::{Language, ParseError};
 
@@ -109,7 +111,15 @@ pub fn analyze_with_metrics(
     source: &[u8],
 ) -> Result<MeasuredAnalysis, ParseError> {
     let (parsed, facts, syntax) = symplex_parser::extract_with_metrics(path, source)?;
-    let text = str::from_utf8(source).ok();
+    measure_input(parsed, facts, syntax, str::from_utf8(source).ok())
+}
+
+fn measure_input(
+    parsed: symplex_parser::ParsedInput,
+    facts: symplex_parser::SyntaxFacts,
+    syntax: symplex_parser::MetricFacts,
+    text: Option<&str>,
+) -> Result<MeasuredAnalysis, ParseError> {
     let analysis = assemble(parsed, facts, text)?;
     let metrics = metrics::measure(syntax, text, analysis.coverage.status).map_err(|error| {
         ParseError::InvalidSpan(analysis.coverage.path.clone(), analysis.language, error)

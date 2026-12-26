@@ -16,6 +16,7 @@
 //! ```
 
 mod coverage;
+mod findings;
 mod location;
 mod react;
 mod relationships;
@@ -25,6 +26,7 @@ mod symbols;
 pub use coverage::{
     Coverage, Diagnostic, DiagnosticCode, DuplicateInput, InputCoverage, InputStatus,
 };
+pub use findings::{Confidence, Direction, Evidence, Finding, RuleId, Severity};
 pub use location::{InvalidPath, LogicalPath, Position, SourceLocation};
 pub use react::{Branch, BranchKind, HookEvidence, JsxKind, JsxUse};
 pub use relationships::{Call, CallKind, Export, Import, ImportKind, Reference, Target};
