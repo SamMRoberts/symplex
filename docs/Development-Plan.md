@@ -1,0 +1,342 @@
+# Symplex development plan
+
+**Starting point.** The scaffold builds and reports a version. All tasks below start unimplemented. Begin with **A1**. Scanner functionality first reaches the CLI in G3.
+
+## Assign one task
+
+For example, “Implement only B2. Check that B1 is present, follow AGENTS.md and report tests and limits.” Verify prerequisites against the checkout. If a prerequisite is missing, report the dependency before expanding scope. Milestone order suggests a sequence. The listed task IDs define the actual dependencies.
+
+Each package list names the intended implementation scope. Include its tests, directly affected docs, and required manifest updates. Follow the [architecture](Architecture.md) for dependency direction. Keep tests executable at each step without relying on a later task.
+
+Start with the specified failing test. Run the task's package command and confirm the new test ran by name. After implementation, run that command again and then all [workspace checks](Testing-Strategy.md). When adding dependencies, update and review the lockfile before running locked checks. Update the [README](../README.md) as commands ship. Report the task ID, changed behavior, checks and remaining limitations.
+
+## Milestones
+
+- [A — Shared contracts](#a-shared-contracts)
+- [B — Tree-sitter integration](#b-tree-sitter-integration)
+- [C — Symbol extraction and structural relationships](#c-symbol-extraction-and-structural-relationships)
+- [D — Complexity and maintainability](#d-complexity-and-maintainability)
+- [E — Local anti-pattern checks](#e-local-anti-pattern-checks)
+- [F — Dependency graph and architecture](#f-dependency-graph-and-architecture)
+- [G — Library, CLI, and agent interfaces](#g-library-cli-and-agent-interfaces)
+- [H — Baselines and quality gates](#h-baselines-and-quality-gates)
+
+## A Shared contracts
+
+[Source locations](specifications/Symbols.md)
+
+### A1 — Represent UTF-8 source ranges
+
+- **Requires** None
+- **Crates** `symplex-core`
+- **Scope** Define a checked half-open byte span and safe slicing against a supplied source. Keep display coordinates and paths for A2.
+- **Test first** Slice é from aé followed by a newline. Cover an empty file, zero-width EOF, reversed bounds, a split code point, and past EOF.
+- **Accept when** Valid spans return the exact text. Invalid boundaries return typed errors without panicking.
+- **Verify** `cargo test --locked -p symplex-core`
+
+### A2 — Attach paths and display coordinates
+
+- **Requires** A1
+- **Crates** `symplex-core`
+- **Scope** Associate spans with logical paths and compute one-based display positions. Exclude filesystem discovery.
+- **Test first** Use multibyte characters, a tab, CRLF, an empty last line, and two files with the same basename.
+- **Accept when** Positions match the source specification and paths disambiguate files without consulting the current directory.
+- **Verify** `cargo test --locked -p symplex-core`
+
+### A3 — Describe diagnostics and coverage
+
+- **Requires** A2
+- **Crates** `symplex-core`
+- **Scope** Represent diagnostic code, affected input, optional span, and whether processing completed. Leave CLI output and exit codes to G and H.
+- **Test first** Combine a valid file, a skipped file, and a failed file in both orders. Include a failure without a span.
+- **Accept when** Coverage distinguishes exclusion from failure. The same inputs produce the same ordered diagnostics with no source text leakage.
+- **Verify** `cargo test --locked -p symplex-core`
+
+## B Tree-sitter integration
+
+[Parsing and recovery](specifications/Symbols.md)
+
+### B1 — Parse a Rust source buffer
+
+- **Requires** A3
+- **Crates** `symplex-parser`
+- **Scope** Add the core dependency, Tree-sitter runtime, and compatible Rust grammar in parser. Keep node handles private. Defer other grammars and declaration capture.
+- **Test first** Parse a minimal Rust function, an empty file, and a second buffer using the same entry point.
+- **Accept when** Grammar initialization succeeds, valid files have complete coverage, and a second parse retains no facts from the first.
+- **Verify** `cargo test --locked -p symplex-parser`
+
+### B2 — Dispatch TypeScript and TSX
+
+- **Requires** B1
+- **Crates** `symplex-parser`
+- **Scope** Select distinct grammars for .ts and .tsx and retain .rs routing. Defer JSX relationships and directory walking.
+- **Test first** Parse a .ts angle-bracket assertion, a .tsx JSX element, a Rust file, and an unsupported explicit extension.
+- **Accept when** Each supported input uses its intended grammar. Unsupported input produces a diagnostic without guessing a language.
+- **Verify** `cargo test --locked -p symplex-parser`
+
+### B3 — Preserve recoverable input
+
+- **Requires** B2
+- **Crates** `symplex-parser`
+- **Scope** Translate invalid UTF-8, missing tokens, and error nodes into coverage and source diagnostics. Exclude semantic recovery.
+- **Test first** Use damaged files for all three grammars, including zero-width recovery and an unaffected neighboring function. Include invalid bytes.
+- **Accept when** A damaged file remains incomplete even with a usable tree. A valid neighboring file still succeeds.
+- **Verify** `cargo test --locked -p symplex-parser`
+
+### B4 — Run grammar-specific queries
+
+- **Requires** B3
+- **Crates** `symplex-parser`
+- **Scope** Compile and execute a minimal capture query per grammar. Map captures to source ranges. Leave symbol classification to C.
+- **Test first** Use a known identifier, a query with no matches, and a deliberately invalid query for each grammar.
+- **Accept when** Captures match expected slices. A query failure identifies its language and cannot be mistaken for zero matches.
+- **Verify** `cargo test --locked -p symplex-parser`
+
+## C Symbol extraction and structural relationships
+
+[Symbol records](specifications/Symbols.md)
+
+### C1 — Expose Rust declarations through the library
+
+- **Requires** B4
+- **Crates** `symplex-core`, `symplex-parser`, `symplex-analysis`
+- **Scope** Define declaration records in core, extract Rust syntax in parser and expose the first single-input analysis entry point. Exclude cross-file resolution.
+- **Test first** Exercise modules, structs, generic functions, methods with identical names, explicit visibility and a damaged sibling.
+- **Accept when** Library output identifies kind, name, signature, scope and ranges for each reliable declaration. Distinct methods remain separate.
+- **Verify** `cargo test --locked -p symplex-core -p symplex-parser -p symplex-analysis`
+
+### C2 — Extract TypeScript declarations
+
+- **Requires** C1
+- **Crates** `symplex-core`, `symplex-parser`, `symplex-analysis`
+- **Scope** Extend declaration extraction to both TS dialects, including named exports and bound arrow functions. Defer component classification.
+- **Test first** Pair class methods, interfaces, exported arrows, and nested declarations across .ts and .tsx.
+- **Accept when** Equivalent declarations have consistent kinds and qualified scopes. Unrelated declarations with equal names stay distinct.
+- **Verify** `cargo test --locked -p symplex-core -p symplex-parser -p symplex-analysis`
+
+### C3 — Capture references and calls
+
+- **Requires** C2
+- **Crates** `symplex-core`, `symplex-parser`, `symplex-analysis`
+- **Scope** Record imports, exports, aliases, references, receiver text and call sites. Associate them with callers. Exclude dependency graph construction and type inference.
+- **Test first** Check two receivers with a method called get, repeated calls, an alias, and a shadowed name across languages.
+- **Accept when** Each occurrence retains its own location. Ambiguous and unknown targets remain distinct from observed references.
+- **Verify** `cargo test --locked -p symplex-core -p symplex-parser -p symplex-analysis`
+
+### C4 — Identify React relationships
+
+- **Requires** C3
+- **Crates** `symplex-core`, `symplex-parser`, `symplex-analysis`
+- **Scope** Recognize component candidates, JSX uses, and React hook bindings. Capture the enclosing branch for conditional hook calls. Leave rule decisions to E.
+- **Test first** Check a component arrow, a conditional hook call, a custom hook, an aliased import, an intrinsic element and a capitalized helper.
+- **Accept when** JSX uses carry enclosing component and binding evidence. Naming alone cannot produce a confirmed hook or component target.
+- **Verify** `cargo test --locked -p symplex-core -p symplex-parser -p symplex-analysis`
+
+## D Complexity and maintainability
+
+[Measurement conventions](specifications/Metrics.md)
+
+### D1 — Measure callable shape
+
+- **Requires** C2
+- **Crates** `symplex-parser`, `symplex-analysis`
+- **Scope** Expose required syntax facts from parser and calculate physical length, parameter count, and control-flow depth in analysis. Exclude policy thresholds.
+- **Test first** Hand-count a Rust method with self, destructured TS props, nested callbacks, JSX and multiline bodies.
+- **Accept when** All three values match the fixture annotations. Inner functions reset nesting and JSX tags add no control depth.
+- **Verify** `cargo test --locked -p symplex-parser -p symplex-analysis`
+
+### D2 — Score decisions and conditions
+
+- **Requires** D1
+- **Crates** `symplex-parser`, `symplex-analysis`
+- **Scope** Compute cyclomatic complexity and maximum logical operators per condition. Keep cognitive penalties for D3.
+- **Test first** Use a straight-line function, the nested condition in the metric spec, a match, a switch, optional chaining and an inner closure.
+- **Accept when** Each callable has its own baseline of one. The worked nested condition yields 4 and 1 respectively.
+- **Verify** `cargo test --locked -p symplex-parser -p symplex-analysis`
+
+### D3 — Score cognitive complexity
+
+- **Requires** D2
+- **Crates** `symplex-parser`, `symplex-analysis`
+- **Scope** Document and apply nesting penalties and Boolean runs independently of cyclomatic scoring. Exclude compiler-specific inference.
+- **Test first** Pair flat and nested Rust and TS branches, else-if chains, early returns and callbacks.
+- **Accept when** Worked example scores 4. Equivalent nesting produces equal scores in both languages. No callback contribution leaks to its parent.
+- **Verify** `cargo test --locked -p symplex-parser -p symplex-analysis`
+
+### D4 — Count tokens and lines
+
+- **Requires** D1
+- **Crates** `symplex-parser`, `symplex-analysis`
+- **Scope** Document operator and operand tables per dialect. Calculate Halstead counts, derived measures and code-to-comment ratios. Exclude maintainability index.
+- **Test first** Hand-classify repeated operands, a mixed comment line, blank lines, JSX and a comment-only file. Verify the example counts in the specification.
+- **Accept when** Volume, difficulty and effort match 16, 2.5 and 40 for the example. Undefined ratios include a reason.
+- **Verify** `cargo test --locked -p symplex-parser -p symplex-analysis`
+
+### D5 — Calculate maintainability index
+
+- **Requires** D2, D4
+- **Crates** `symplex-parser`, `symplex-analysis`
+- **Scope** Combine volume, code lines and cyclomatic complexity at the same scope. Attach a scoring version. Exclude quality gate decisions.
+- **Test first** Compare hand-evaluated logarithms within a declared tolerance. Exercise zero input and a score that clamps to zero.
+- **Accept when** Available scores lie between 0 and 100. Undefined terms never produce a non-finite report value.
+- **Verify** `cargo test --locked -p symplex-parser -p symplex-analysis`
+
+## E Local anti-pattern checks
+
+[Rule contract](specifications/Rules.md)
+
+### E1 — Report threshold findings
+
+- **Requires** D3, D5
+- **Crates** `symplex-core`, `symplex-analysis`
+- **Scope** Introduce stable IDs, severity, confidence and measured evidence in core. Evaluate configured general quality limits in analysis. Leave CI decisions for H.
+- **Test first** Test below, equal and above each of the six limits. Include a disabled rule and an unavailable score.
+- **Accept when** Only enabled violations yield findings. Each contains the correct value, limit, owner and primary span.
+- **Verify** `cargo test --locked -p symplex-core -p symplex-analysis`
+
+### E2 — Detect Rust review candidates
+
+- **Requires** E1, C3
+- **Crates** `symplex-parser`, `symplex-analysis`
+- **Scope** Capture Rust test context and add the unwrap pattern. Avoid claims about receiver type or runtime failure.
+- **Test first** Use a real invocation, a string containing the spelling, a test function and an unrelated method.
+- **Accept when** Only an applicable call is flagged for review. The message states the evidence and preserves uncertainty.
+- **Verify** `cargo test --locked -p symplex-parser -p symplex-analysis`
+
+### E3 — Detect explicit TypeScript any
+
+- **Requires** E1, C2
+- **Crates** `symplex-parser`, `symplex-analysis`
+- **Scope** Check explicit type annotations in .ts and .tsx. Add the needed grammar facts in parser. Exclude inferred types.
+- **Test first** Test a typed parameter, JSX prop annotation, a property named any and a string literal.
+- **Accept when** The same rule ID and exact type span appear in both dialects. Non-type uses pass.
+- **Verify** `cargo test --locked -p symplex-parser -p symplex-analysis`
+
+### E4 — Check conditional React hooks
+
+- **Requires** E1, C4
+- **Crates** `symplex-analysis`
+- **Scope** Use binding and branch evidence for a conditional React state hook rule. Exclude full control-flow reasoning.
+- **Test first** Test imported useState, an alias, a shadowing local, an unconditional call, and conditional use.
+- **Accept when** The confirmed conditional useState call is detected. The exception and shadowed function are clear.
+- **Verify** `cargo test --locked -p symplex-analysis`
+
+### E5 — Identify unfinished production bodies
+
+- **Requires** E1, C1
+- **Crates** `symplex-parser`, `symplex-analysis`
+- **Scope** Detect a Rust body consisting solely of a placeholder. Add syntax facts if needed. Never classify the author or introduce generic duplicate detection.
+- **Test first** Compare a todo! body, a comment, a documentation snippet and a real implementation.
+- **Accept when** The finding identifies the placeholder span and remediation without labeling who wrote it.
+- **Verify** `cargo test --locked -p symplex-parser -p symplex-analysis`
+
+## F Dependency graph and architecture
+
+[Graph conventions](specifications/Metrics.md) and [architecture rules](specifications/Rules.md)
+
+### F1 — Build the internal dependency graph
+
+- **Requires** C3
+- **Crates** `symplex-analysis`
+- **Scope** Accept multiple logical inputs. Resolve supported Rust module links and relative TS imports using an explicit path table. Exclude dynamic resolution and package execution.
+- **Test first** Use duplicate imports, an external package, an ambiguous path, and an unresolved alias. Permute input order.
+- **Accept when** Confirmed edges are unique and stable. Unknown and external references have distinct records and stay outside the confirmed graph.
+- **Verify** `cargo test --locked -p symplex-analysis`
+
+### F2 — Measure coupling and cycles
+
+- **Requires** F1
+- **Crates** `symplex-analysis`
+- **Scope** Compute fan-in, fan-out, coupling, strongly connected groups and collapsed dependency depth. Exclude policy evaluation.
+- **Test first** Use the A–B cycle from the graph specification, a self-loop, a disconnected node, and a long chain.
+- **Accept when** Scores match the hand-drawn graph, traversal terminates on cycles, and results do not depend on input order.
+- **Verify** `cargo test --locked -p symplex-analysis`
+
+### F3 — Enforce architectural boundaries
+
+- **Requires** F2, E1
+- **Crates** `symplex-analysis`
+- **Scope** Evaluate forbidden imports and cycle rules over confirmed edges. Leave configuration file parsing for G.
+- **Test first** Test permitted and forbidden directions, a real cycle, a self-loop, and an unresolved alias.
+- **Accept when** Findings identify the relevant source edges. Unresolved candidates cannot establish a violation.
+- **Verify** `cargo test --locked -p symplex-analysis`
+
+## G Library, CLI, and agent interfaces
+
+[Reporting contract](specifications/Reporting.md)
+
+### G1 — Assemble the library report
+
+- **Requires** C4, D5, E2, E3, E4, E5, F3
+- **Crates** `symplex-core`, `symplex-analysis`
+- **Scope** Combine symbols, metrics, rules, graph data and coverage in a typed result. Re-export necessary contracts through analysis. Exclude filesystem I/O.
+- **Test first** Analyze a mixed-language fixture twice in different orders, followed by an empty scan. Include a damaged file.
+- **Accept when** Records and diagnostics match across permutations and no records leak into a subsequent scan.
+- **Verify** `cargo test --locked -p symplex-core -p symplex-analysis`
+
+### G2 — Read inputs and validate settings
+
+- **Requires** G1
+- **Crates** `symplex-cli`
+- **Scope** Add CLI option and repository configuration parsing, bounded discovery and path filtering. Exclude Git comparison and baseline writes.
+- **Test first** Use temporary roots with ignored directories, unsupported files, symlinks, oversized files, unknown keys and conflicting settings.
+- **Accept when** Inputs stay inside the root. Valid settings follow documented precedence and invalid settings return actionable errors.
+- **Verify** `cargo test --locked -p symplex-cli`
+
+### G3 — Run the first local scan
+
+- **Requires** G2
+- **Crates** `symplex-analysis`, `symplex-cli`
+- **Scope** Wire the CLI to analysis and render human-readable results. Preserve version behavior. Replace the scaffold scan rejection test with an end-to-end test of real work. Exclude JSON and gating.
+- **Test first** Scan a small mixed repository and a partial input. Test the empty directory case, bad options and version invocation.
+- **Accept when** Paths, displayed positions, warnings and summaries agree with the library. The CLI never labels a partial scan clean.
+- **Verify** `cargo test --locked -p symplex-analysis -p symplex-cli`
+
+### G4 — Publish deterministic JSON
+
+- **Requires** G3
+- **Crates** `symplex-analysis`, `symplex-cli`
+- **Scope** Render a versioned agent report using the same result as text mode. Keep human diagnostics off stdout. Exclude baseline persistence.
+- **Test first** Parse stdout as one JSON document. Compare repeat runs, Unicode paths, partial coverage, and text versus structured findings.
+- **Accept when** Stable input produces byte-identical output. Agents can recover the same ordered findings and coverage as Rust callers.
+- **Verify** `cargo test --locked -p symplex-analysis -p symplex-cli`
+
+## H Baselines and quality gates
+
+[Enforcement and failure policy](specifications/Quality-Gates.md)
+
+### H1 — Compare individual findings
+
+- **Requires** G1
+- **Crates** `symplex-analysis`
+- **Scope** Match findings and evaluate advisory, strict, regression-based and ratcheting policies on supplied reports. Exclude filesystem access.
+- **Test first** Exercise every row in the quality gate table, repeated findings, shifted lines, ambiguous identity and a fix alongside a new violation.
+- **Accept when** Removed violations never offset additions. Worsening fails ratcheting. An ambiguous comparison has explicit incomplete status.
+- **Verify** `cargo test --locked -p symplex-analysis`
+
+### H2 — Support reviewed snapshots
+
+- **Requires** H1, G4
+- **Crates** `symplex-analysis`, `symplex-cli`
+- **Scope** Add explicit snapshot generation, validation and read-only comparisons. Leave Git reference reading for H3.
+- **Test first** Round-trip a complete result. Try incompatible, truncated, stale-policy and missing files. Attempt generation from a partial scan.
+- **Accept when** Repeated generation is deterministic. Failed operations preserve existing data. An ordinary scan never refreshes the baseline.
+- **Verify** `cargo test --locked -p symplex-analysis -p symplex-cli`
+
+### H3 — Compare with Git revisions
+
+- **Requires** H1, G4
+- **Crates** `symplex-analysis`, `symplex-cli`
+- **Scope** Read target sources from a resolved Git commit and scan under the current policy. Exclude automatic fallback and working-tree changes.
+- **Test first** Use a disposable repository with two revisions, uncommitted edits, a missing reference and a revision-like option string.
+- **Accept when** The target revision is identified unambiguously. HEAD, index, and uncommitted data remain unchanged. Invalid targets cannot produce a passing comparison.
+- **Verify** `cargo test --locked -p symplex-analysis -p symplex-cli`
+
+### H4 — Integrate enforcement and failure policy
+
+- **Requires** H2, H3
+- **Crates** `symplex-analysis`, `symplex-cli`
+- **Scope** Apply local and CI defaults, explicit overrides and exit statuses. Surface coverage and comparison outcomes in text and JSON. Exclude remote publishing.
+- **Test first** Exercise all modes against both sources. Include a target-branch PR, worsening score, invalid config, missing baseline and damaged source locally and in CI mode.
+- **Accept when** CI rejects incomplete evidence independently of violations. Local partial runs expose diagnostics and an unevaluated gate. Status codes match the documented contract.
+- **Verify** `cargo test --locked -p symplex-analysis -p symplex-cli`

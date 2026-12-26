@@ -1,0 +1,51 @@
+# Symplex architecture
+
+Today the [workspace](../Cargo.toml) builds three documentation-only libraries and one executable. Each member inherits workspace settings. There are no runtime dependencies. Everything below describes the intended system and the constraints for [future tasks](Development-Plan.md).
+
+## Ownership
+
+| Package | Owns | Permitted direct workspace dependencies |
+| --- | --- | --- |
+| [symplex-core](../crates/symplex-core/src/lib.rs) | Shared value types, spans, diagnostics, and result contracts | None |
+| [symplex-parser](../crates/symplex-parser/src/lib.rs) | Grammars, language dispatch, queries, syntax recovery, extraction of source facts | core |
+| [symplex-analysis](../crates/symplex-analysis/src/lib.rs) | Embeddable engine, graph construction, measurements, findings, comparisons | parser, core |
+| [symplex-cli](../crates/symplex-cli/src/main.rs) | Arguments, configuration files, source discovery, Git and snapshot I/O, rendering, process status | analysis |
+
+Add each dependency when its first consumer lands. The analysis library exposes the shared types its callers need. A CLI caller and a Rust caller use the same analysis entry point. Keep process exit, terminal output, working-directory discovery, and Git commands outside the libraries.
+
+## From source to a report
+
+```text
+Rust caller ──────────────┐
+                          ▼
+CLI → inputs + policy → analysis → parser → language-specific syntax
+                          ▲          │
+                          └── facts ─┘
+                          │
+                          ▼
+              results + coverage + diagnostics
+                      │              │
+                  Rust caller    CLI → text or JSON → developer, agent, CI
+```
+
+1. A caller supplies a logical path, source bytes, and explicit settings. The engine owns the scan lifetime. Group records by repository-relative path.
+2. The parser selects a grammar per file. Extract syntax facts from one tree and release the tree once consumers have the needed facts. Keep Tree-sitter node handles inside the parser.
+3. Analysis uses local facts to compute measurements and run local rules. Build repository-wide relationships only from supported evidence. Retain compact facts for cross-file work.
+4. Return ordered results with coverage and diagnostics. Compare results under the selected policy when requested. The CLI selects a renderer and exit code.
+
+For example, a TSX component calls an imported `useState` inside an `if`. The parser records the import, call span, and conditional context. Analysis applies the React rule. A developer sees the location and reason, an agent gets a structured finding, and CI compares that same finding with the baseline. If the binding is uncertain, preserve that uncertainty through all three outputs.
+
+## Failure boundaries
+
+- Treat repository paths, contents, configuration, and Git references as untrusted input. Never run scanned code or load repository plugins. Use bounded file reads and record skipped inputs.
+- A recoverable syntax error belongs to the affected file. Preserve usable facts and mark coverage incomplete. Propagate a failed grammar or query initialization as a diagnostic. An empty result alone cannot establish success.
+- Keep state scoped to a scan. A second scan must not inherit findings or paths from the first. Sort after aggregation so execution order cannot change a report.
+- Separate a missing dependency edge from a proven absence of dependencies. Report coverage with graph results. See [quality gates](specifications/Quality-Gates.md) for the decision rules.
+
+## Decision records
+
+- [001 — One engine across four crates](decisions/001-Workspace.md)
+- [002 — Structural analysis with Tree-sitter](decisions/002-Structural-Analysis.md)
+- [003 — Ratcheting with two baseline sources](decisions/003-Quality-Gates.md)
+
+When a decision changes, link the superseding record from the earlier one and update the affected tasks and specifications.
