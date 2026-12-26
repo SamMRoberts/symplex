@@ -2,7 +2,9 @@
 
 Symplex is a Rust project for exploring symbols, measuring complexity, and identifying code quality issues with Tree-sitter. The planned engine will serve developers, coding agents, CI, and Rust applications.
 
-**Current status — Tree-sitter integration (B1–B4).** [symplex-parser](crates/symplex-parser/src/lib.rs) parses Rust, TypeScript and TSX buffers. It returns identifier spans, diagnostics and coverage using [symplex-core](crates/symplex-core/src/lib.rs). The CLI reports its version. All other invocations, including `scan .`, print a diagnostic to stderr and exit with code 2.
+**Current status — Symbol extraction and structural relationships (C1–C4).** [symplex-analysis](crates/symplex-analysis/src/lib.rs) analyzes a Rust, TypeScript or TSX buffer. It returns declarations, references, calls, imports, exports, JSX uses and hook evidence alongside coverage and diagnostics. See the [symbol contracts](docs/specifications/Symbols.md#extracted-records) for scope and recovery limits.
+
+The CLI reports its version. All other invocations, including `scan .`, print a diagnostic to stderr and exit with code 2.
 
 ## Build and check
 
@@ -18,7 +20,7 @@ The version command prints `symplex 0.1.0`. See the [test guide](docs/Testing-St
 
 ## Start contributing
 
-Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md). The next planned task is **C1**, exposing Rust declarations through the library.
+Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md). The next planned task is **D1**, measuring callable shape.
 
 | Document | Use it to |
 | --- | --- |

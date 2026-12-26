@@ -1,6 +1,6 @@
 # Symplex architecture
 
-The [workspace](../Cargo.toml) builds the shared core contracts, a single-input parser and a version-only CLI. The parser depends on core, the Tree-sitter runtime and the Rust and TypeScript grammar crates. Analysis remains a documentation-only library. The following sections describe ownership and the intended flow for [future tasks](Development-Plan.md).
+The [workspace](../Cargo.toml) builds the shared core contracts, a single-input parser, a structural analysis library and a version-only CLI. The parser depends on core, the Tree-sitter runtime and the Rust and TypeScript grammar crates. Analysis depends on core and parser. It associates local bindings and identifies React relationships. Reporting, metrics and rules remain [future work](Development-Plan.md).
 
 ## Ownership
 
@@ -33,7 +33,7 @@ CLI → inputs + policy → analysis → parser → language-specific syntax
 3. Analysis uses local facts to compute measurements and run local rules. Build repository-wide relationships only from supported evidence. Retain compact facts for cross-file work.
 4. Return ordered results with coverage and diagnostics. Compare results under the selected policy when requested. The CLI selects a renderer and exit code.
 
-For example, a TSX component calls an imported `useState` inside an `if`. The parser records the import, call span, and conditional context. Analysis applies the React rule. A developer sees the location and reason, an agent gets a structured finding, and CI compares that same finding with the baseline. If the binding is uncertain, preserve that uncertainty through all three outputs.
+For example, a TSX component calls an imported `useState` inside an `if`. The parser records the import, call span, and conditional context. Analysis identifies the hook binding. The planned E4 rule will evaluate this evidence. A developer sees the location and reason, an agent gets a structured finding, and CI compares that same finding with the baseline. If the binding is uncertain, preserve that uncertainty through all three outputs.
 
 ## Failure boundaries
 
@@ -49,5 +49,6 @@ For example, a TSX component calls an imported `useState` inside an `if`. The pa
 - [003 — Ratcheting with two baseline sources](decisions/003-Quality-Gates.md)
 - [004 — Source locations and input coverage](decisions/004-Shared-Contracts.md)
 - [005 — Single-input parser results](decisions/005-Parser-Results.md)
+- [006 — Single-input symbol analysis](decisions/006-Symbol-Analysis.md)
 
 When a decision changes, link the superseding record from the earlier one and update the affected tasks and specifications.

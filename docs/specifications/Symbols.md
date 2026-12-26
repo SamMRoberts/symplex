@@ -1,6 +1,6 @@
 # Parsing and symbols
 
-**Source locations and parsing are implemented through B4.** Symbol classification and relationships are planned for C. [Architecture](../Architecture.md) defines the owners.
+**Implemented through C4.** [Architecture](../Architecture.md) defines the owners.
 
 ## Source locations
 
@@ -28,9 +28,29 @@ During [Tree-sitter recovery](https://tree-sitter.github.io/tree-sitter/using-pa
 
 ## Extracted records
 
-- A declaration carries its kind, name, path, enclosing scope, name and declaration spans, signature when available, and explicit visibility or export information. Distinguish declarations by scope and location within a scan.
-- Record imports, exports, aliases, identifier references, and call sites separately. Include the enclosing callable, written name, and receiver text where relevant. Deduplicate identical captures while retaining distinct uses.
-- In `store.get(id)`, the call to `get` is observed. The receiver could be a map or an application type. Represent unknown and multiple candidate targets explicitly. Keep candidates out of confirmed dependency counts.
-- For React, recognize function and arrow component candidates, JSX tags, and hook calls. Distinguish intrinsic elements such as `div` from component references. Use import bindings where available. Label a naming heuristic as tentative. A component returning JSX and a helper merely starting with a capital letter need separate fixtures.
+Use [`symplex_analysis::analyze(LogicalPath, &[u8])`](../../crates/symplex-analysis/src/lib.rs) for single-input analysis. The returned `Analysis` owns ordered facts, language and coverage. Pair each span with `coverage.path` and use `span.slice(source)` on the matching revision for exact text. Unsupported inputs and parser failures retain the [parser error contract](../decisions/005-Parser-Results.md). Invalid UTF-8 leaves all fact lists empty.
 
-Compiler type checking, macro expansion, and dynamic dispatch resolution are outside this release. Do not erase unresolved uses from reports.
+### Declarations and scopes
+
+The declaration span identifies a declaration within one input. Follow `scope` to the enclosing declaration span to reconstruct the qualified name. Rust implementations use the written type as their name, so `impl A` and `impl B` can both declare `run`. The signature ends before the body, with trailing whitespace removed. Bodyless items use the entire declaration. Visibility records explicit Rust and TypeScript modifiers.
+
+Rust covers modules, structs, enums, unions, traits, implementations, type aliases, constants, statics, functions and methods. Both TypeScript dialects cover named modules, classes, interfaces, enums, type aliases, functions, methods and simple variable declarators. A directly bound arrow or function expression uses its variable name and declarator range. For `export const run = () => read();`, the signature is `run = () =>` and the separate export range covers the full statement.
+
+A damaged callable is skipped along with its parameters and body. A module, implementation, trait, class or interface with an intact header can still scope reliable siblings of a broken member. Always inspect coverage before interpreting missing records.
+
+### References, calls and module syntax
+
+- Record each use and call once per source occurrence, including repeated calls at distinct locations. A call carries the callee, full invocation range, enclosing callable and optional receiver. Anonymous callbacks use their own callable span. File-level uses have no caller.
+- Rust `use` leaves retain the shared use argument, including grouped paths. Explicitly visible uses also produce re-exports. TypeScript records static named, default, namespace and side-effect imports, direct exports, export lists and re-exports. Aliases have their own name ranges.
+- `Target::Binding` points to a local name span, including a visible parameter, variable or import alias. Type-only imports do not bind runtime calls. Rust `let` shadowing begins after the initializer. TypeScript `var` uses the function scope. Multiple bindings in the same scope remain candidates.
+- In `store.get(id)`, the written receiver is `store`. Even a single matching method is only a candidate. With no supported target evidence, the observed use remains `Target::Unknown`.
+
+### React evidence
+
+Uppercase functions and bound arrows returning JSX are component candidates. A capitalized helper returning a number is excluded. Each named opening or self-closing tag has one JSX use. Fragments can establish a JSX return without adding a name. Lowercase and hyphenated simple tags are intrinsic. Component references retain the root identifier's lexical binding when available, the immediate caller and the enclosing component candidate, including across a nested callback.
+
+A hook-shaped name (`use` or `use` followed by an uppercase letter or digit) provides tentative evidence. A named import from `react`, including an alias, or a hook accessed on a default or namespace React import supplies binding evidence. This describes the written import only. A shadowed import cannot establish that evidence. Calls retain the nearest enclosing conditional arm, short-circuit right operand, switch case or loop body. A new callable resets this context. Rule decisions are deferred to E4.
+
+### Limits
+
+This is structural, single-input analysis. It does not evaluate code, expand macros, follow re-exports across files, infer receiver types, or model all destructuring, type namespaces, dynamic imports and control flow. Binding evidence and component candidates cannot establish runtime behavior. Preserve unresolved uses in reports and exclude candidates from confirmed dependency counts. See the [decision record](../decisions/006-Symbol-Analysis.md).

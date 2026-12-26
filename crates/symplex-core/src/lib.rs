@@ -17,10 +17,16 @@
 
 mod coverage;
 mod location;
+mod react;
+mod relationships;
 mod span;
+mod symbols;
 
 pub use coverage::{
     Coverage, Diagnostic, DiagnosticCode, DuplicateInput, InputCoverage, InputStatus,
 };
 pub use location::{InvalidPath, LogicalPath, Position, SourceLocation};
+pub use react::{Branch, BranchKind, HookEvidence, JsxKind, JsxUse};
+pub use relationships::{Call, CallKind, Export, Import, ImportKind, Reference, Target};
 pub use span::{ByteSpan, SpanError};
+pub use symbols::{Declaration, DeclarationKind};

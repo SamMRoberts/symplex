@@ -11,6 +11,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod symbols;
+
+pub use symbols::{JsxTag, SyntaxFacts};
+
 use std::{fmt, path::Path};
 
 use symplex_core::{
@@ -115,13 +119,24 @@ impl std::error::Error for ParseError {}
 /// Returns [`ParseError`] for unsupported paths, lengths above `u32::MAX`,
 /// grammar or query initialization failures, absent trees or invalid byte ranges.
 pub fn parse(path: LogicalPath, source: &[u8]) -> Result<ParsedInput, ParseError> {
-    parse_with_query(path, source, "(identifier) @identifier")
+    parse_with_query(path, source, IDENTIFIERS, None)
+}
+
+const IDENTIFIERS: &str = "(identifier) @identifier";
+
+/// Parse once and collect structural facts from the same tree as the identifiers.
+/// The coverage and [`ParseError`] contract is identical to [`parse`].
+pub fn extract(path: LogicalPath, source: &[u8]) -> Result<(ParsedInput, SyntaxFacts), ParseError> {
+    let mut facts = SyntaxFacts::default();
+    let parsed = parse_with_query(path, source, IDENTIFIERS, Some(&mut facts))?;
+    Ok((parsed, facts))
 }
 
 fn parse_with_query(
     path: LogicalPath,
     source: &[u8],
     pattern: &str,
+    facts: Option<&mut SyntaxFacts>,
 ) -> Result<ParsedInput, ParseError> {
     let language = Language::for_input(&path, source.len())?;
     let Ok(source) = str::from_utf8(source) else {
@@ -152,6 +167,11 @@ fn parse_with_query(
     let invalid_span = |error| ParseError::InvalidSpan(path.clone(), language, error);
     let diagnostics = recovery_diagnostics(root, source).map_err(invalid_span)?;
     let identifiers = capture_identifiers(&query, root, source).map_err(invalid_span)?;
+    if let Some(facts) = facts {
+        facts
+            .collect(root, source, language)
+            .map_err(invalid_span)?;
+    }
     let status = if root.has_error() {
         InputStatus::Incomplete
     } else {
@@ -243,7 +263,8 @@ mod tests {
             ("empty.tsx", Language::Tsx),
         ] {
             let path = LogicalPath::new(file).unwrap();
-            let error = parse_with_query(path.clone(), b"", "(nonexistent_node) @id").unwrap_err();
+            let error =
+                parse_with_query(path.clone(), b"", "(nonexistent_node) @id", None).unwrap_err();
             assert_eq!(error, ParseError::Query(path, language));
         }
     }
