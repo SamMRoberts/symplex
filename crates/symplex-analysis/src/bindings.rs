@@ -1,6 +1,6 @@
 use std::{cmp::Reverse, collections::BTreeMap, sync::Arc};
 
-use symplex_core::{ByteSpan, DeclarationKind, SpanError, Target};
+use symplex_core::{ByteSpan, Declaration, DeclarationKind, SpanError, Target};
 use symplex_parser::SyntaxFacts;
 
 /// Each name maps byte offsets to changes of the visible binding. Repeated
@@ -94,4 +94,21 @@ fn visible(changes: &BTreeMap<usize, Target>, offset: usize) -> Target {
         .next_back()
         .map(|(_, target)| target.clone())
         .unwrap_or_default()
+}
+
+/// Walk nested declaration spans once. Supply byte positions in source order.
+pub(super) fn enclosing(
+    declarations: &[Declaration],
+) -> impl FnMut(usize) -> Option<ByteSpan> + '_ {
+    let mut starts = declarations.iter().map(|d| d.span).peekable();
+    let mut enclosing = Vec::new();
+    move |position| {
+        while let Some(span) = starts.next_if(|span| span.start() <= position) {
+            enclosing.push(span);
+        }
+        while enclosing.last().is_some_and(|span| span.end() <= position) {
+            enclosing.pop();
+        }
+        enclosing.last().copied()
+    }
 }

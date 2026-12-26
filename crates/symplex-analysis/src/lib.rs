@@ -1,4 +1,5 @@
-//! Structural analysis of a single caller-supplied source buffer.
+//! Structural analysis of caller-supplied source buffers. Use [`dependency_graph`]
+//! for cross-file links, graph metrics and architecture checks.
 //!
 //! ```
 //! use symplex_analysis::{InputStatus, LogicalPath, Target, analyze};
@@ -15,10 +16,16 @@
 //! ```
 
 mod bindings;
+mod graph;
 mod metrics;
 mod react;
 mod rules;
 
+pub use graph::{
+    ArchitectureFinding, ArchitecturePolicy, ArchitectureRule, DependencyEdge, DependencyGraph,
+    DependencyMetrics, DependencySite, ForbiddenImport, GRAPH_VERSION, GraphError, GraphMetrics,
+    UnresolvedDependency, UnresolvedReason, dependency_graph,
+};
 pub use metrics::{
     CallableMetrics, FileMetrics, Halstead, LineCounts, MEASUREMENT_VERSION, Measurement, Metrics,
     Unavailable,

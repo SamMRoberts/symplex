@@ -53,4 +53,4 @@ A hook-shaped name (`use` or `use` followed by an uppercase letter or digit) pro
 
 ### Limits
 
-This is structural, single-input analysis. It does not evaluate code, expand macros, follow re-exports across files, infer receiver types, or model all destructuring, type namespaces, dynamic imports and control flow. Binding evidence and component candidates cannot establish runtime behavior. Preserve unresolved uses in reports and exclude candidates from confirmed dependency counts. See the [decision record](../decisions/006-Symbol-Analysis.md).
+The symbol entry point provides structural, single-input analysis. It does not evaluate code, expand macros, follow re-exports across files, infer receiver types, or model all destructuring, type namespaces, dynamic imports and control flow. Binding evidence and component candidates cannot establish runtime behavior. Preserve unresolved uses in reports and exclude candidates from confirmed dependency counts. See the [decision record](../decisions/006-Symbol-Analysis.md). A separate [dependency graph](Metrics.md#repository-graph) resolves supported file links without inferring symbol or call targets.

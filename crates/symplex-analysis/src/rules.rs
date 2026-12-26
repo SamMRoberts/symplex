@@ -186,7 +186,7 @@ impl Reports<'_> {
         text: &str,
     ) -> Result<Vec<RuleDiagnostic>, SpanError> {
         let mut diagnostics = Vec::new();
-        let mut declaration_at = crate::react::enclosing(&analysis.declarations);
+        let mut declaration_at = crate::bindings::enclosing(&analysis.declarations);
         for call in &analysis.calls {
             let Some(branch) = call.branch else { continue };
             match call.hook {

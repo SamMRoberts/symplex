@@ -38,4 +38,15 @@ Rust test context includes `#[test]`, qualified test attributes such as `#[tokio
 
 React checks use named imports, aliases, and default or namespace members. A conditional region can be an if or ternary arm, short-circuit right operand, switch case or loop body. An unconditional call, a known shadowing binding, and conditional [React `use`](https://react.dev/reference/eslint-plugin-react-hooks/lints/rules-of-hooks) are clear. A conditional `useState` spelling without a unique binding yields `RuleDiagnostic::UnresolvedStateBinding` at the call instead of a finding.
 
-Architecture checks against confirmed dependency edges remain [planned for F3](../Development-Plan.md#f3--enforce-architectural-boundaries). An unresolved alias cannot establish a breach. Additional rules require stable IDs, documented prerequisites, risk, false positives, remediation and fixtures for each supported dialect.
+## Architecture checks
+
+**Implemented in F3.** Call [`graph.check_architecture(&policy)`](../../crates/symplex-analysis/src/graph/architecture.rs) on a [dependency graph](Metrics.md#repository-graph). `ArchitecturePolicy::default()` disables both checks. Both support Rust, TS and TSX and produce high-confidence warnings based on confirmed structural edges. An unresolved alias, ambiguous candidate, external package or speculative call cannot establish a violation. Check graph coverage separately.
+
+| Stable architecture ID | Required evidence | Risk, limits and remediation |
+| --- | --- | --- |
+| `architecture.forbidden-import` | A confirmed direct edge matches a `ForbiddenImport` in `policy.forbidden`. Each endpoint matches an exact logical path or a directory prefix ending at a component boundary. | The import bypasses an intended boundary. Type-only and re-export links also count. Move access behind an allowed interface or narrow an overly broad policy. |
+| `architecture.cycle` | `policy.cycles` is enabled and a confirmed edge is a self-loop or joins members of the same strongly connected group. | Cycles can couple otherwise independent files. A static cycle may have no runtime effect. Remove the edge or extract a shared dependency. |
+
+For example, forbidding `ui` → `db` catches `ui/card.tsx` → `db/store.ts`. The reverse direction and `ui2` → `db` remain permitted. Each `ArchitectureFinding` names one rule and one edge, including all contributing sites. Its primary location and owner come from the first site. Repeated imports and overlapping boundaries do not multiply findings for the same rule and edge. Results sort by importer, first span, rule ID and target. See the [policy fixtures](../../crates/symplex-analysis/tests/architecture.rs). Configuration file parsing and enforcement remain future work.
+
+Additional rules require stable IDs, documented prerequisites, risk, false positives, remediation and fixtures for each supported dialect.

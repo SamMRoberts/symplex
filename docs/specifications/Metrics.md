@@ -1,6 +1,6 @@
 # Metrics
 
-**Measurement version 1, implemented in D1–D5.** [`symplex_analysis::analyze_with_metrics`](../../crates/symplex-analysis/src/lib.rs) returns structural analysis and measurements for the same input. `metrics.version` covers the counting rules, token classifications, scopes and formulas below. A change to these conventions requires a new version and a baseline compatibility review. Compare only like versions. [Enforcement](Quality-Gates.md) and repository graphs remain future work.
+**Measurement version 1, implemented in D1–D5.** [`symplex_analysis::analyze_with_metrics`](../../crates/symplex-analysis/src/lib.rs) returns structural analysis and measurements for the same input. `metrics.version` covers the counting rules, token classifications, scopes and formulas below. A change to these conventions requires a new version and a baseline compatibility review. Compare only like versions. [Graph measurements](#repository-graph) have an independent version. [Enforcement](Quality-Gates.md) remains future work.
 
 `metrics.callables` contains reliable callable measurements in source order. `metrics.file` holds whole-file values only for complete coverage. A damaged callable is skipped with its contents. Reliable siblings remain measurable. Failed decoding yields no callable results. See the [architecture decision](../decisions/007-Measurements.md).
 
@@ -55,10 +55,22 @@ For the two assignments above on separate code lines with no callables, `V = 16`
 
 ## Repository graph
 
-**Planned for F.**
+**Graph version 1, implemented in F1–F2.** [`dependency_graph`](../../crates/symplex-analysis/src/graph.rs) accepts a collection of `(LogicalPath, &[u8])` pairs. Each supplied file is a node. Duplicate paths and parser errors return a path-specific `GraphError`. Check `coverage().inputs()` for ordered paths and outcomes, including failed and isolated files. A recovered file can contribute reliable links. Invalid UTF-8 contributes no outgoing facts. Incoming edges establish only that the target path was supplied.
 
-A node is a repository file. An edge points from an importer to a uniquely resolved internal dependency. Deduplicate edges and keep unresolved and external imports separate. Exclude speculative call targets. Describe the supported path-resolution rules in F1 fixtures.
+### Resolution
 
-Fan-in counts distinct incoming neighbors, fan-out counts outgoing neighbors, and coupling counts their union, excluding the node itself. Report strongly connected groups and self-loops as cycles. Collapse cycles before computing the longest outgoing path in edges to a leaf.
+Use the case-sensitive logical path table alone. A confirmed edge points from importer to dependency. Order pairs by those two paths. Keep all distinct source sites in byte order, counting a shared specifier once per statement. Each site identifies the Rust module name, Rust use argument or quoted TypeScript source. See the [resolution fixtures](../../crates/symplex-analysis/tests/graph.rs).
 
-For `A → B`, `B → A`, `B → C`, file B has fan-in 1, fan-out 2, and coupling 2. The cycle contains A and B. Its collapsed depth is 1 and C has depth 0. Publish unresolved-edge counts so consumers can judge coverage.
+- **TypeScript and TSX.** Use static import and re-export sources, including type-only imports. Normalize relative `.` and `..` segments within the supplied root. Match explicit `.ts` and `.tsx` paths exactly. For `./x`, try `x.ts`, `x.tsx`, `x/index.ts` and `x/index.tsx` together. Directory-only paths try the two index files. Multiple hits are ambiguous. Bare packages including `@scope/pkg` are external. Alias forms such as `@/`, `~/` and `#`, absolute paths, root escapes, escapes in strings and query suffixes are unsupported.
+- **Rust modules.** For a file-level `mod x;`, try `x.rs` and `x/mod.rs`. Start beside `lib.rs`, `main.rs` and `mod.rs`, or under the importing file's stem for another Rust file. Inline modules create no file edge. Inline names and explicit path overrides rule out the corresponding conventional file targets, including for imports in other files. Nested file declarations and path overrides remain unsupported.
+- **Rust uses.** Anchor `crate` at the nearest supplied `lib.rs` or `main.rs` directory, falling back to the importing directory. Anchor `self` at the module directory and each `super` one level higher, stopping at the crate root. Leave relative uses inside inline modules unresolved. Try the full written module path, then allow a final imported item if the full path is missing. Grouped and wildcard imports use their shared module prefix. Ignore aliases and comments. Absolute crate paths and `std`, `core` and `alloc` are external. Other unanchored names can be aliases and stay unresolved.
+
+`external()` and `unresolved()` retain separate source locations. Missing, ambiguous and unsupported references remain outside `edges()`. An unresolved import alone does not change input coverage. The graph excludes speculative call targets and dynamic imports. It performs no package execution, filesystem lookup, manifest evaluation, macro expansion or type inference.
+
+### Scores
+
+`metrics().files` holds per-file scores over confirmed pairs. Fan-in counts distinct incoming neighbors and fan-out counts outgoing neighbors. Coupling counts their union excluding the node itself. A self-loop adds one to each directional count and zero to coupling. `unresolved` counts unresolved source sites per file and across the graph, separately from external packages.
+
+`metrics().cycles` lists sorted strongly connected groups of two or more files and singleton self-loops, including loops within larger groups. Members are sorted by path. Collapse each group before measuring the longest outgoing path in edges to a leaf. All members share its depth. Leaves and isolated files have depth zero.
+
+For `A → B`, `B → A`, `B → C`, file B has fan-in 1, fan-out 2, and coupling 2. The cycle contains A and B. Its collapsed depth is 1 and C has depth 0. Only compare like graph versions and equivalent input coverage. See the [decision record](../decisions/009-Dependency-Graph.md).

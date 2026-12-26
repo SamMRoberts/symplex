@@ -1,6 +1,6 @@
 # Symplex architecture
 
-The [workspace](../Cargo.toml) builds the shared core contracts, a single-input parser, a structural analysis library and a version-only CLI. The parser depends on core, the Tree-sitter runtime and the Rust and TypeScript grammar crates. Analysis depends on core and parser. It associates local bindings, identifies React relationships, calculates [versioned metrics](specifications/Metrics.md) and evaluates [local rules](specifications/Rules.md). Repository graphs and reporting remain [future work](Development-Plan.md).
+The [workspace](../Cargo.toml) builds the shared core contracts, a single-input parser, a multi-file analysis library and a version-only CLI. The parser depends on core, the Tree-sitter runtime and the Rust and TypeScript grammar crates. Analysis depends on core and parser. It associates local bindings, identifies React relationships, calculates [versioned metrics](specifications/Metrics.md) and evaluates [local rules](specifications/Rules.md). It also resolves [repository dependencies](specifications/Metrics.md#repository-graph) over an explicit path table and evaluates [architecture policies](specifications/Rules.md#architecture-checks). A combined report remains [future work](Development-Plan.md#g1--assemble-the-library-report).
 
 ## Ownership
 
@@ -52,5 +52,6 @@ For example, a TSX component calls an imported `useState` inside an `if`. The pa
 - [006 — Single-input symbol analysis](decisions/006-Symbol-Analysis.md)
 - [007 — Versioned single-input metrics](decisions/007-Measurements.md)
 - [008 — Single-input local checks](decisions/008-Local-Checks.md)
+- [009 — Explicit repository dependency graph](decisions/009-Dependency-Graph.md)
 
 When a decision changes, link the superseding record from the earlier one and update the affected tasks and specifications.
