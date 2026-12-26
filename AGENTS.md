@@ -37,4 +37,6 @@ Inspect `cargo metadata --format-version 1 --no-deps --locked` after manifest ch
 
 ## Handoff
 
-Report the task ID, changed behavior, verification outcomes, decisions, and unresolved risks. Distinguish local checks from hosted CI. Leave follow-on tasks untouched unless assigned. Commit, push, or change shared history only when authorized.
+Report the task ID, changed behavior, verification outcomes, decisions, and unresolved risks. Distinguish local checks from hosted CI. Leave follow-on tasks untouched unless assigned.
+
+You may commit and push changes for the assigned task without separate approval. Obtain explicit authorization before merging, force-pushing, or rewriting shared history.
