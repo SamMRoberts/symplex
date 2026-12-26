@@ -2,7 +2,7 @@
 
 ## Local and hosted checks
 
-Run these commands from the root. [GitHub Actions](../.github/workflows/ci.yml) runs the same checks on Linux for pushes and pull requests.
+Run these commands from the root. [GitHub Actions](../.github/workflows/ci.yml) runs the same checks on Linux for pull requests and manual runs.
 
 ```sh
 cargo fmt --all -- --check
