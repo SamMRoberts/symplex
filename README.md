@@ -2,25 +2,57 @@
 
 Symplex uses Tree-sitter to explore Rust, TypeScript and TSX symbols, measure complexity and identify code quality issues. Local scans work through a Rust library or the CLI.
 
-## Run from source
+## Install Symplex
 
-You need Git, current stable Rust with Cargo, and a C11 compiler for Tree-sitter. Clone the repository and run your first scan from its root.
+### Build from source with Cargo
+
+Install Git and [current stable Rust with Cargo](https://rust-lang.org/tools/install/). Tree-sitter also needs a C11 compiler. On macOS, install Xcode Command Line Tools with `xcode-select --install`. On Linux, install your distribution's C build tools, such as `build-essential` on Ubuntu or Debian. On Windows with the MSVC Rust toolchain, install Visual Studio Build Tools with the **Desktop development with C++** workload.
+
+Clone Symplex and install its CLI from the repository root.
 
 ```sh
 git clone https://github.com/SamMRoberts/symplex.git
 cd symplex
-cargo run --locked -p symplex-cli -- --version
-cargo run --locked -p symplex-cli -- scan crates/symplex-cli/src --local
-```
-
-To run the examples below as `symplex` from any directory, install the CLI from the checkout.
-
-```sh
 cargo install --locked --path crates/symplex-cli
 symplex --version
 ```
 
-Make sure Cargo's binary directory is on your `PATH` (`$HOME/.cargo/bin` by default on Unix). If you use a prebuilt archive from [GitHub Releases](https://github.com/SamMRoberts/symplex/releases), extract it and put `symplex` (`symplex.exe` on Windows) in a directory on your `PATH`. You can also run the extracted executable by its full path.
+If the `symplex` command is missing, add Cargo's `bin` directory to your `PATH` and open a new terminal. The default is `$HOME/.cargo/bin` on macOS and Linux and `%USERPROFILE%\.cargo\bin` on Windows. Cargo prints the install location when it finishes.
+
+You can also run the CLI directly from the checkout with `cargo run --locked -p symplex-cli -- scan crates/symplex-cli/src --local`.
+
+### Install a prebuilt binary
+
+Look for an archive under **Assets** on [GitHub Releases](https://github.com/SamMRoberts/symplex/releases). If the release has only source downloads, sign in to GitHub, open a successful [Release Symplex workflow run](https://github.com/SamMRoberts/symplex/actions/workflows/release.yml), and download your platform's file from **Artifacts**. If the download contains a nested package, extract the outer file first. If there is no matching archive, use the Cargo installation above.
+
+Choose the archive for your operating system and CPU from the [package list](#package-a-release). On Linux, run `uname -m` to check your CPU architecture. `x86_64` uses the `linux-x86_64` package and `aarch64` uses `linux-arm64`.
+
+#### macOS and Linux
+
+From the directory containing the downloaded `.tar.gz`, run the following. The example uses the Apple Silicon archive. Substitute your downloaded filename if it differs.
+
+```sh
+mkdir -p symplex-dist "$HOME/.local/bin"
+tar -xzf symplex-0.1.0-macos-arm64.tar.gz -C symplex-dist
+install -m 755 symplex-dist/symplex "$HOME/.local/bin/symplex"
+export PATH="$HOME/.local/bin:$PATH"
+symplex --version
+```
+
+Add the `export PATH` line to your shell startup file, such as `~/.zshrc` or `~/.bashrc`, to make the command available in new terminals.
+
+#### Windows PowerShell
+
+From the directory containing the downloaded `.zip`, run the following with your archive's filename.
+
+```powershell
+$SymplexDir = Join-Path $env:LOCALAPPDATA 'Programs\Symplex'
+Expand-Archive -LiteralPath .\symplex-0.1.0-windows-x86_64.zip -DestinationPath $SymplexDir
+$env:Path = "$SymplexDir;$env:Path"
+symplex --version
+```
+
+To keep the command available in new terminals, add `%LOCALAPPDATA%\Programs\Symplex` to your user `Path` in **Edit environment variables for your account**.
 
 ## Scan a directory
 
