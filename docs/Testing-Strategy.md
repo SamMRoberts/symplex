@@ -17,6 +17,21 @@ Run `cargo test --locked -p symplex-cli --test cli` for the [compiled CLI tests]
 
 Run `cargo test --locked -p symplex-analysis --test gates` for the [gate table and matching cases](../crates/symplex-analysis/tests/gates.rs). Run `cargo test --locked -p symplex-cli --test baselines` with Git on PATH for [snapshot, Git and enforcement cases](../crates/symplex-cli/tests/baselines.rs). The fixtures create disposable repositories, control the CI environment per process and compare the original HEAD, index bytes and working files after reads. No remote is required.
 
+## Release checks and recovery
+
+Run the offline [release tests](../.github/scripts/test_release.py) from the repository root with Python 3.9 or later. They use temporary archives and simulate GitHub responses, including moved tags, existing releases and interrupted uploads.
+
+```sh
+python3 -B .github/scripts/test_release.py
+actionlint .github/workflows/release.yml
+```
+
+The second command requires [actionlint](https://github.com/rhysd/actionlint). Once [Release Symplex](../.github/workflows/release.yml) is on the default branch, start a manual run. Check that all five native jobs pass, five downloads appear and the draft job is skipped. Each job runs the workspace tests, builds the optimized CLI, extracts its archive, compares the license and version, and checks that a local advisory scan fully analyzes one Rust file.
+
+On the next version tag push, check that the draft has the [five expected files](../README.md#package-a-release) and remains unpublished. The workflow rejects a version mismatch before building and checks that the tag still points to the build commit before creating the draft.
+
+If a build fails, fix the cause before retrying. If an upload fails, inspect **Releases** for a partial draft. Compare it with the artifacts from that run and complete missing uploads from the same run before publishing. A rerun stops when a draft or published release already exists for the tag. It never replaces release assets.
+
 ## Red, green, refactor
 
 1. Write a test describing the task's acceptance condition. Run the targeted command and inspect the failure. A misspelled import or missing fixture is insufficient evidence of a behavioral failure.

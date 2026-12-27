@@ -46,6 +46,22 @@ cargo test --workspace --locked
 
 The version command prints `symplex 0.1.0`. See the [test guide](docs/Testing-Strategy.md) for the full CI checks.
 
+## Package a release
+
+To test a build, select **Actions → Release Symplex → Run workflow** on GitHub. Download the archives from the run summary. A manual run leaves releases unchanged, even when you select a tag.
+
+Each archive contains the CLI and `LICENSE`. For example, version `0.1.0` produces these downloads.
+
+| Platform | Archive |
+| --- | --- |
+| Linux x86_64 | `symplex-0.1.0-linux-x86_64.tar.gz` |
+| Linux ARM64 | `symplex-0.1.0-linux-arm64.tar.gz` |
+| macOS Apple Silicon | `symplex-0.1.0-macos-arm64.tar.gz` |
+| macOS Intel | `symplex-0.1.0-macos-x86_64.tar.gz` |
+| Windows x86_64 | `symplex-0.1.0-windows-x86_64.zip` |
+
+To prepare a draft, push a tag matching `v` plus the Cargo version, such as `v0.1.0`, on the intended commit. The [release workflow](.github/workflows/release.yml) checks the tag and waits for all five packages to pass before creating the draft. Review the assets and release notes in **Releases**, then publish manually. See [release checks and recovery](docs/Testing-Strategy.md#release-checks-and-recovery) if a run fails.
+
 ## Start contributing
 
 Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md).
