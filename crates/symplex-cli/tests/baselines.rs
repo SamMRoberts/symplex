@@ -1,0 +1,530 @@
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+use tempfile::tempdir;
+
+fn run(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_symplex"))
+        .current_dir(root)
+        .args(["scan", ".", "--format", "json"])
+        .args(args)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .output()
+        .unwrap()
+}
+
+fn document(out: Output, code: i32) -> Value {
+    assert_eq!(
+        out.status.code(),
+        Some(code),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+const WRITE: [&str; 2] = ["--write-baseline", "review.json"];
+const READ: [&str; 2] = ["--baseline", "review.json"];
+
+#[test]
+fn snapshot_round_trip_is_deterministic_and_comparison_never_writes() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let file = dir.join("review.json");
+    let src = dir.join("ui.ts");
+    fs::write(&src, "function SECRET(x:any) {}").unwrap();
+    document(run(dir, &WRITE), 0);
+    let bytes = fs::read(&file).unwrap();
+    let snapshot: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(snapshot["snapshot_version"], 1);
+    assert_eq!(snapshot["findings"][0]["rule"], "typescript.explicit-any");
+    assert!(!snapshot.to_string().contains("SECRET"));
+    document(run(dir, &WRITE), 0);
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    let same = document(run(dir, &READ), 0);
+    assert_eq!(same["comparison"], "complete");
+    assert_eq!(same["changes"]["added"], json!([]));
+    fs::write(&src, "function different(x:any) {}").unwrap();
+    let changed = document(run(dir, &READ), 0);
+    assert_eq!(changed["changes"]["added"], json!([0]));
+    assert_eq!(changed["changes"]["removed"], json!([0]));
+    document(run(dir, &[]), 0);
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+}
+
+#[test]
+fn snapshot_missing_malformed_incompatible_and_stale_never_pass() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(dir.join("a.ts"), "function f(x:any) {}").unwrap();
+    let missing = document(run(dir, &READ), 3);
+    assert_eq!(missing["comparison"], "incomplete");
+    document(run(dir, &WRITE), 0);
+    let file = dir.join("review.json");
+    let bytes = fs::read(&file).unwrap();
+    let snapshot: Value = serde_json::from_slice(&bytes).unwrap();
+    let stale = document(
+        run(
+            dir,
+            &[
+                "--rule",
+                "quality.parameters=1",
+                "--baseline",
+                "review.json",
+            ],
+        ),
+        3,
+    );
+    assert_eq!(stale["comparison_error"], "incompatible_snapshot");
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    for pointer in [
+        "/snapshot_version",
+        "/report_version",
+        "/policy/measurement_version",
+        "/policy/graph_version",
+        "/findings/0/fingerprint",
+        "/complete",
+    ] {
+        let mut invalid = snapshot.clone();
+        *invalid.pointer_mut(pointer).unwrap() = json!(99);
+        fs::write(&file, invalid.to_string()).unwrap();
+        let bad = document(run(dir, &READ), 3);
+        assert_eq!(bad["gate"], "unevaluated");
+        assert_eq!(fs::read_to_string(&file).unwrap(), invalid.to_string());
+    }
+    fs::write(&file, &bytes[..bytes.len() / 2]).unwrap();
+    document(run(dir, &READ), 3);
+}
+
+#[test]
+fn snapshot_failed_generation_preserves_prior_data_and_requires_explicit_output() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let file = dir.join("review.json");
+    document(run(dir, &WRITE), 0);
+    let original = fs::read(&file).unwrap();
+    fs::write(dir.join("bad.rs"), "fn bad( {").unwrap();
+    let result = document(run(dir, &WRITE), 3);
+    assert_eq!(result["coverage"]["complete"], false);
+    assert_eq!(fs::read(&file).unwrap(), original);
+    fs::write(
+        dir.join("symplex.json"),
+        r#"{"write_baseline":"review.json"}"#,
+    )
+    .unwrap();
+    assert_eq!(run(dir, &[]).status.code(), Some(2));
+    assert_eq!(fs::read(&file).unwrap(), original);
+}
+
+#[test]
+fn snapshot_refuses_unsafe_paths_and_conflicting_sources() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    for path in [
+        "../other.json",
+        "symplex.json",
+        "code.rs",
+        ".git/refs/test.json",
+    ] {
+        assert_eq!(run(dir, &["--write-baseline", path]).status.code(), Some(2));
+    }
+    assert_eq!(run(dir, &[WRITE, READ].concat()).status.code(), Some(2));
+    fs::write(dir.join("review.json"), b"unrelated").unwrap();
+    document(run(dir, &WRITE), 3);
+    assert_eq!(fs::read(dir.join("review.json")).unwrap(), b"unrelated");
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_cannot_read_or_replace_through_symlinks() {
+    use std::os::unix::fs::symlink;
+    let root = tempdir().unwrap();
+    let other = tempdir().unwrap();
+    let outside = other.path().join("review.json");
+    document(run(other.path(), &WRITE), 0);
+    let saved = fs::read(&outside).unwrap();
+    symlink(&outside, root.path().join("review.json")).unwrap();
+    symlink(other.path(), root.path().join("linked")).unwrap();
+    for flag in ["--baseline", "--write-baseline"] {
+        for path in ["review.json", "linked/review.json"] {
+            document(run(root.path(), &[flag, path]), 3);
+        }
+    }
+    assert_eq!(fs::read(outside).unwrap(), saved);
+}
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .current_dir(root)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", root.join("absent-global"))
+        .args([
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "core.hooksPath=disabled",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?} failed");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+fn commit(root: &Path) -> String {
+    git(root, &["add", "."]);
+    git(root, &["commit", "-qm", "fixture"]);
+    git(root, &["rev-parse", "HEAD"])
+}
+
+fn repository() -> tempfile::TempDir {
+    let root = tempdir().unwrap();
+    git(root.path(), &["init", "-q", "-b", "main"]);
+    root
+}
+
+#[test]
+fn git_pins_revision_and_preserves_head_index_and_dirty_source() {
+    let root = repository();
+    let dir = root.path();
+    let src = dir.join("a file.ts");
+    fs::write(&src, "function f(x:any) {}").unwrap();
+    fs::write(
+        dir.join("symplex.json"),
+        r#"{"rules":["typescript.explicit-any=off"]}"#,
+    )
+    .unwrap();
+    let first = commit(dir);
+    fs::write(&src, "function f(x:string) {}").unwrap();
+    fs::write(dir.join("symplex.json"), "{}").unwrap();
+    let head = commit(dir);
+    fs::write(&src, "function staged() {}").unwrap();
+    git(dir, &["add", "."]);
+    let dirty = "\nfunction f(x:any) {} function g(y:any) {}";
+    fs::write(&src, dirty).unwrap();
+    let index = fs::read(dir.join(".git/index")).unwrap();
+    let prior = document(run(dir, &["--git", "HEAD~1"]), 0);
+    assert_eq!(prior["baseline_revision"], first);
+    assert_eq!(prior["comparison"], "complete");
+    assert_eq!(prior["changes"]["added"], json!([1]));
+    let next = document(run(dir, &["--git", "HEAD"]), 0);
+    assert_eq!(next["baseline_revision"], head);
+    assert_eq!(next["changes"]["added"], json!([0, 1]));
+    assert_eq!(git(dir, &["rev-parse", "HEAD"]), head);
+    assert_eq!(fs::read(dir.join(".git/index")).unwrap(), index);
+    assert_eq!(fs::read_to_string(&src).unwrap(), dirty);
+    document(run(dir, &WRITE), 0);
+    let snap: Value = serde_json::from_slice(&fs::read(dir.join("review.json")).unwrap()).unwrap();
+    assert_eq!(snap["revision"], head);
+}
+
+#[test]
+fn git_unavailable_or_damaged_target_never_falls_back() {
+    let root = repository();
+    let dir = root.path();
+    fs::write(dir.join("lib.rs"), "fn broken( {").unwrap();
+    let sha = commit(dir);
+    fs::write(dir.join("lib.rs"), "fn good(){}").unwrap();
+    document(run(dir, &WRITE), 0);
+    let bad = document(run(dir, &["--git", "main"]), 3);
+    assert_eq!(bad["baseline_revision"], sha);
+    assert_eq!(bad["comparison_error"], "baseline_incomplete");
+    assert_eq!(bad["coverage"]["complete"], true);
+    let missing = document(run(dir, &["--git", "missing"]), 3);
+    assert_eq!(missing["comparison_error"], "git_revision_unavailable");
+    assert_eq!(missing["gate"], "unevaluated");
+    for arg in ["--help", "-c", "--output=bad", "main:lib.rs"] {
+        assert_eq!(run(dir, &["--git", arg]).status.code(), Some(2));
+    }
+    assert!(!dir.join("bad").exists());
+}
+
+#[test]
+fn git_subdirectory_applies_current_filters_and_limits_to_both_trees() {
+    let root = repository();
+    let dir = root.path().join("sub");
+    fs::create_dir(&dir).unwrap();
+    fs::write(root.path().join("other.rs"), "fn broken( {").unwrap();
+    fs::write(dir.join("a.ts"), "const n: any = 1;").unwrap();
+    fs::create_dir(dir.join("dist")).unwrap();
+    fs::write(dir.join("dist/x.ts"), "function bad(").unwrap();
+    fs::write(dir.join("bad.rs"), "fn broken( {").unwrap();
+    commit(root.path());
+    fs::write(dir.join("a.ts"), "").unwrap();
+    let result = document(run(&dir, &["--git", "main", "--include", "*.ts"]), 0);
+    assert_eq!(result["changes"]["removed"], json!([0]));
+    let partial = document(
+        run(
+            &dir,
+            &["--git", "main", "--include", "*.ts", "--max-bytes", "4"],
+        ),
+        3,
+    );
+    assert_eq!(partial["comparison_error"], "baseline_incomplete");
+}
+
+#[test]
+fn git_ambiguous_short_ref_requires_an_explicit_target() {
+    let root = repository();
+    let dir = root.path();
+    fs::write(dir.join("lib.rs"), "fn x(){}").unwrap();
+    let id = commit(dir);
+    git(dir, &["tag", "main"]);
+    let failed = document(run(dir, &["--git", "main"]), 3);
+    assert_eq!(failed["comparison_error"], "git_revision_unavailable");
+    let pinned = document(run(dir, &["--git", "refs/heads/main"]), 0);
+    assert_eq!(pinned["baseline_revision"], id);
+}
+
+#[test]
+fn enforcement_all_modes_distinguish_a_worse_score_from_a_new_violation() {
+    let root = repository();
+    let dir = root.path();
+    let code = dir.join("lib.rs");
+    fs::write(&code, "fn f(x:X){}").unwrap();
+    fs::write(
+        dir.join("symplex.json"),
+        r#"{"rules":["quality.parameters=0"]}"#,
+    )
+    .unwrap();
+    commit(dir);
+    document(run(dir, &WRITE), 0);
+    fs::write(&code, "fn f(x:X,y:Y){}").unwrap();
+    for source in [READ, ["--git", "main"]] {
+        for (mode, status) in [
+            ("advisory", 0),
+            ("strict", 1),
+            ("regression", 0),
+            ("ratcheting", 1),
+        ] {
+            let args = [source, ["--mode", mode]].concat();
+            let result = document(run(dir, &args), status);
+            assert_eq!(result["policy"]["mode"], mode);
+            assert_eq!(result["gate"], if status == 0 { "pass" } else { "fail" });
+            assert_eq!(result["changes"]["worsened"], json!([0]));
+            assert_eq!(result["changes"]["added"], json!([]));
+            assert_eq!(
+                result["blocking"],
+                if status == 0 { json!([]) } else { json!([0]) }
+            );
+        }
+    }
+    for source in [READ, ["--git", "main"]] {
+        fs::write(&code, "fn g(x:X){}").unwrap();
+        let new = document(run(dir, &[source, ["--mode", "regression"]].concat()), 1);
+        assert_eq!(new["changes"]["added"], json!([0]));
+        assert_eq!(new["changes"]["removed"], json!([0]));
+        fs::write(&code, "fn f(){}").unwrap();
+        let fixed = document(run(dir, &[source.as_slice(), &["--ci"]].concat()), 0);
+        assert_eq!(fixed["changes"]["removed"], json!([0]));
+        assert_eq!(fixed["gate"], "pass");
+    }
+}
+
+#[test]
+fn ci_defaults_to_ratchet_against_the_pr_target_and_honors_overrides() {
+    let root = repository();
+    let dir = root.path();
+    let src = dir.join("file.ts");
+    fs::write(&src, "").unwrap();
+    let base = commit(dir);
+    git(dir, &["update-ref", "refs/remotes/origin/main", &base]);
+    fs::write(&src, "const x:any=0;").unwrap();
+    let head = commit(dir);
+    let pr = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_symplex"))
+            .current_dir(dir)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("CI", "true")
+            .env("GITHUB_BASE_REF", "main")
+            .args(["scan", ".", "--format", "json"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let result = document(pr(&[]), 1);
+    assert_eq!(result["baseline_revision"], base);
+    assert_eq!(result["policy"]["mode"], "ratcheting");
+    assert_eq!(result["comparison"], "complete");
+    assert_eq!(
+        document(pr(&["--git", "HEAD"]), 0)["baseline_revision"],
+        head
+    );
+    assert_eq!(document(pr(&["--local"]), 0)["comparison"], "not_requested");
+    fs::write(
+        dir.join("symplex.json"),
+        r#"{"mode":"advisory","git":"HEAD"}"#,
+    )
+    .unwrap();
+    assert_eq!(document(pr(&[]), 0)["policy"]["mode"], "advisory");
+    assert_eq!(document(pr(&["--mode", "strict"]), 1)["gate"], "fail");
+}
+
+#[test]
+fn ci_rejects_incomplete_evidence_before_violations_and_local_keeps_diagnostics() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(dir.join("a.ts"), "const x:any=0;").unwrap();
+    document(run(dir, &WRITE), 0);
+    fs::write(dir.join("bad.rs"), "fn broken( {").unwrap();
+    for args in [&[][..], &READ, &["--mode", "advisory"]] {
+        let partial = document(run(dir, args), 0);
+        assert_eq!(partial["gate"], "unevaluated");
+        assert_eq!(partial["coverage"]["complete"], false);
+        assert!(!partial["diagnostics"].as_array().unwrap().is_empty());
+    }
+    for args in [
+        &["--ci"][..],
+        &["--ci", "--mode", "strict"],
+        &["--ci", "--mode", "advisory"],
+        &["--mode", "strict"],
+        &["--ci", "--baseline", "review.json"],
+    ] {
+        let failed = document(run(dir, args), 3);
+        assert_eq!(failed["gate"], "unevaluated");
+        assert_eq!(failed["findings"][0]["rule"], "typescript.explicit-any");
+    }
+}
+
+#[test]
+fn enforcement_missing_sources_invalid_settings_and_text_outcomes() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    for args in [
+        &["--ci"][..],
+        &["--mode", "regression"],
+        &["--ci", "--baseline", "missing.json"],
+        &["--baseline", "missing.json"],
+    ] {
+        let failed = document(run(dir, args), 3);
+        assert_eq!(failed["comparison"], "incomplete");
+        assert_eq!(failed["gate"], "unevaluated");
+    }
+    document(run(dir, &WRITE), 0);
+    fs::write(dir.join("a.ts"), "const x:any=0;").unwrap();
+    let text = Command::new(env!("CARGO_BIN_EXE_symplex"))
+        .current_dir(dir)
+        .args(["scan", ".", "--ci", "--baseline", "review.json"])
+        .output()
+        .unwrap();
+    assert_eq!(text.status.code(), Some(1));
+    let stdout = String::from_utf8(text.stdout).unwrap();
+    for fragment in [
+        "snapshot comparison complete",
+        "1 added",
+        "gate fail",
+        "ratcheting",
+        "1/1 analyzed",
+    ] {
+        assert!(stdout.contains(fragment), "{stdout}");
+    }
+    for args in [
+        &["--local", "--ci"][..],
+        &["--mode", "invalid"],
+        &["--mode", "strict", "--mode", "advisory"],
+    ] {
+        assert_eq!(run(dir, args).status.code(), Some(2));
+    }
+    fs::write(dir.join("symplex.json"), r#"{"mode":"invalid"}"#).unwrap();
+    for args in [&[][..], &["--ci"]] {
+        assert_eq!(run(dir, args).status.code(), Some(2));
+    }
+}
+
+#[test]
+fn git_damaged_target_preserves_its_own_diagnostics_and_coverage() {
+    let root = repository();
+    let dir = root.path();
+    let path = dir.join("broken.rs");
+    fs::write(&path, "fn broken() { call(1; }").unwrap();
+    commit(dir);
+    fs::write(&path, "fn ok() {}").unwrap();
+    let result = document(run(dir, &["--ci", "--git", "main"]), 3);
+    assert_eq!(result["baseline_coverage"]["incomplete"], 1);
+    assert_eq!(result["baseline_diagnostics"][0]["path"], "broken.rs");
+    assert_eq!(result["baseline_diagnostics"][0]["code"], "missing_token");
+    assert_eq!(result["diagnostics"], json!([]));
+    assert_eq!(result["coverage"]["complete"], true);
+}
+
+#[test]
+fn ci_ambiguous_evidence_never_silently_passes() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(dir.join("x.rs"), "fn f(){ x.unwrap(); x.unwrap(); }").unwrap();
+    document(run(dir, &WRITE), 0);
+    let result = document(run(dir, &["--ci", "--baseline", "review.json"]), 3);
+    assert_eq!(result["comparison_error"], "ambiguous");
+    assert_eq!(result["comparison"], "incomplete");
+    assert_eq!(result["gate"], "unevaluated");
+}
+
+#[test]
+fn snapshot_rejects_inconsistent_records_even_with_valid_checksum() {
+    use sha2::{Digest, Sha256};
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(dir.join("a.ts"), "function f(x:any) {}").unwrap();
+    fs::write(
+        dir.join("symplex.json"),
+        r#"{"rules":["quality.parameters=0"]}"#,
+    )
+    .unwrap();
+    document(run(dir, &WRITE), 0);
+    let path = dir.join("review.json");
+    let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    fs::write(dir.join("a.ts"), "").unwrap();
+    for (key, value) in [
+        ("/findings/0/value", Value::Null),
+        ("/findings/0/value", json!(0)),
+        ("/findings/1/value", json!(1)),
+        ("/findings/1/rule", json!("quality.nesting")),
+    ] {
+        let mut bad = saved.clone();
+        bad.as_object_mut().unwrap().remove("checksum");
+        *bad.pointer_mut(key).unwrap() = value;
+        use std::fmt::Write;
+        let mut checksum = String::new();
+        for b in Sha256::digest(bad.to_string().as_bytes()) {
+            write!(checksum, "{b:02x}").unwrap();
+        }
+        bad["checksum"] = json!(checksum);
+        fs::write(&path, bad.to_string()).unwrap();
+        let report = document(run(dir, &["--ci", "--baseline", "review.json"]), 3);
+        assert_eq!(report["comparison_error"], "invalid_snapshot");
+    }
+}
+
+#[test]
+fn enforcement_text_distinguishes_snapshot_writes_from_comparisons() {
+    let root = tempdir().unwrap();
+    let invoke = |args: &[&str], code| {
+        let out = Command::new(env!("CARGO_BIN_EXE_symplex"))
+            .current_dir(root.path())
+            .args(["scan", "."])
+            .args(args)
+            .env_remove("GITHUB_BASE_REF")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let written = invoke(&WRITE, 0);
+    assert!(written.contains("snapshot written"));
+    assert!(!written.contains("comparison"));
+    let missing = invoke(&["--ci"], 3);
+    assert!(missing.contains("comparison incomplete"));
+    let strict = invoke(&["--local", "--mode", "strict"], 0);
+    assert!(!strict.contains("0 added"));
+    assert!(strict.contains("gate pass"));
+}

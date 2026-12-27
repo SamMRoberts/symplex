@@ -1,6 +1,6 @@
 # Symplex architecture
 
-The [workspace](../Cargo.toml) builds the shared core contracts, a single-input parser and a version-only CLI. The parser depends on core, the Tree-sitter runtime and the Rust and TypeScript grammar crates. Analysis remains a documentation-only library. The following sections describe ownership and the intended flow for [future tasks](Development-Plan.md).
+The [workspace](../Cargo.toml) builds the shared core contracts, a single-input parser, a multi-file analysis library and a scanning CLI for local and CI use. The parser depends on core, the Tree-sitter runtime and the Rust and TypeScript grammar crates. Analysis depends on core and parser. It associates local bindings, identifies React relationships, calculates [versioned metrics](specifications/Metrics.md) and evaluates [local rules](specifications/Rules.md). It also resolves [repository dependencies](specifications/Metrics.md#repository-graph) over an explicit path table and evaluates [architecture policies](specifications/Rules.md#architecture-checks). The CLI depends on analysis and renders the [same report](specifications/Reporting.md#shared-result) available to Rust callers.
 
 ## Ownership
 
@@ -31,9 +31,9 @@ CLI → inputs + policy → analysis → parser → language-specific syntax
 1. A caller supplies a logical path, source bytes, and explicit settings. The engine owns the scan lifetime. Group records by repository-relative path.
 2. The parser selects a grammar per file. Extract syntax facts from one tree and release the tree once consumers have the needed facts. Keep Tree-sitter node handles inside the parser.
 3. Analysis uses local facts to compute measurements and run local rules. Build repository-wide relationships only from supported evidence. Retain compact facts for cross-file work.
-4. Return ordered results with coverage and diagnostics. Compare results under the selected policy when requested. The CLI selects a renderer and exit code.
+4. Return ordered results with coverage and diagnostics. For [quality gates](specifications/Quality-Gates.md), the CLI supplies a validated snapshot or scans an immutable Git revision under the current policy. Analysis matches individual findings and evaluates the gate in memory. The CLI selects a renderer and exit code.
 
-For example, a TSX component calls an imported `useState` inside an `if`. The parser records the import, call span, and conditional context. Analysis applies the React rule. A developer sees the location and reason, an agent gets a structured finding, and CI compares that same finding with the baseline. If the binding is uncertain, preserve that uncertainty through all three outputs.
+For example, a TSX component calls an imported `useState` inside an `if`. The parser records the import, call span, and conditional context. Analysis identifies the hook binding. The E4 rule uses the binding and branch to return a structured finding. An unresolved state binding yields a rule diagnostic. The renderers keep this diagnostic separate from findings and input failures.
 
 ## Failure boundaries
 
@@ -49,5 +49,11 @@ For example, a TSX component calls an imported `useState` inside an `if`. The pa
 - [003 — Ratcheting with two baseline sources](decisions/003-Quality-Gates.md)
 - [004 — Source locations and input coverage](decisions/004-Shared-Contracts.md)
 - [005 — Single-input parser results](decisions/005-Parser-Results.md)
+- [006 — Single-input symbol analysis](decisions/006-Symbol-Analysis.md)
+- [007 — Versioned single-input metrics](decisions/007-Measurements.md)
+- [008 — Single-input local checks](decisions/008-Local-Checks.md)
+- [009 — Explicit repository dependency graph](decisions/009-Dependency-Graph.md)
+- [010 — Local scans and agent reports](decisions/010-Local-Scans.md)
+- [011 — Finding identity and baseline operations](decisions/011-Quality-Gates.md)
 
 When a decision changes, link the superseding record from the earlier one and update the affected tasks and specifications.

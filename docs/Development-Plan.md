@@ -1,6 +1,6 @@
 # Symplex development plan
 
-**Current status.** Milestones A (A1–A3) and B (B1–B4) are implemented in `symplex-core` and `symplex-parser`. The next task is **C1**. Scanner functionality first reaches the CLI in G3.
+**Current status.** Milestones A through H (A1–H4) are implemented. [Scans](specifications/Reporting.md) and [quality gates](specifications/Quality-Gates.md) are available through the analysis library and CLI. The CLI supports Git revisions, reviewed snapshots, text and versioned JSON output.
 
 ## Assign one task
 

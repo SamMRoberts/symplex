@@ -7,3 +7,8 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+symplex-core = { path = "../symplex-core" }
+symplex-parser = { path = "../symplex-parser" }
+sha2 = { version = "0.11", default-features = false }
