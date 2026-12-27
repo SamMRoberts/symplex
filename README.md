@@ -2,27 +2,69 @@
 
 Symplex uses Tree-sitter to explore Rust, TypeScript and TSX symbols, measure complexity and identify code quality issues. Local scans work through a Rust library or the CLI.
 
-## Scan a directory
+## Run from source
 
-From the workspace root, run either example.
+You need Git, current stable Rust with Cargo, and a C11 compiler for Tree-sitter. Clone the repository and run your first scan from its root.
 
 ```sh
-cargo run --locked -p symplex-cli -- scan crates/symplex-cli/src
-cargo run --locked -p symplex-cli -- scan . --exclude '**/fixtures' --format json
+git clone https://github.com/SamMRoberts/symplex.git
+cd symplex
+cargo run --locked -p symplex-cli -- --version
+cargo run --locked -p symplex-cli -- scan crates/symplex-cli/src --local
 ```
 
-The first command prints findings with source coordinates and a summary. The second writes one JSON document to stdout and skips the test fixtures, some of which contain deliberate syntax errors. Check `coverage.complete` and `diagnostics` before interpreting findings. Local runs default to advisory and a usable partial result can exit successfully. See [configuration, reports and exit codes](docs/specifications/Reporting.md).
+To run the examples below as `symplex` from any directory, install the CLI from the checkout.
+
+```sh
+cargo install --locked --path crates/symplex-cli
+symplex --version
+```
+
+Make sure Cargo's binary directory is on your `PATH` (`$HOME/.cargo/bin` by default on Unix). If you use a prebuilt archive from [GitHub Releases](https://github.com/SamMRoberts/symplex/releases), extract it and put `symplex` (`symplex.exe` on Windows) in a directory on your `PATH`. You can also run the extracted executable by its full path.
+
+## Scan a directory
+
+Run `symplex scan . --local` from the root of the project you want to scan, or pass the path to a directory. Symplex scans `.rs`, `.ts`, and `.tsx` files and skips common dependency and build directories such as `node_modules` and `target`. Text output shows findings with source locations, rule IDs, and a summary.
+
+From the Symplex checkout, scan Rust files under `crates/` and save the report as JSON. Quote globs so Symplex can match them against paths relative to the scan root. This example excludes test fixtures that include deliberately invalid source.
+
+```sh
+symplex scan . --local --include 'crates/**/*.rs' --exclude '**/fixtures' --format json > symplex-report.json
+```
+
+Local scans default to advisory mode. Check `coverage.complete` and `diagnostics` before interpreting findings, since an advisory scan with usable partial results can return exit code `0`. See [report fields and exit codes](docs/specifications/Reporting.md).
+
+### Save scan settings
+
+Place a `symplex.json` file in the directory you pass to `scan` to share settings across runs. For example, this enables a warning for callables with more than four parameters.
+
+```json
+{
+  "rules": ["quality.parameters=4"]
+}
+```
+
+Run `symplex scan . --local` from that directory to use the settings. For a one-off override, pass `--rule quality.parameters=6`. See [configuration options](docs/specifications/Reporting.md#inputs-and-policy) and [rule IDs](docs/specifications/Rules.md).
 
 ## Check for regressions
 
-Use strict mode to block every configured warning. To block only new or worsening violations, compare the working tree with a local Git commit.
+Use strict mode to block on current qualifying warnings. To block new or worsening warnings, compare the working files with a locally available Git commit. Run these examples from the Symplex checkout.
 
 ```sh
-cargo run --locked -p symplex-cli -- scan crates/symplex-cli/src --local --mode strict
-cargo run --locked -p symplex-cli -- scan crates/symplex-cli/src --ci --git HEAD --format json
+symplex scan crates/symplex-cli/src --local --mode strict
+symplex scan crates/symplex-cli/src --ci --git HEAD --format json
 ```
 
-For a project without Git history, run `symplex scan . --write-baseline review.json` after a complete scan and review the snapshot. Compare later changes with `symplex scan . --ci --baseline review.json`. CI defaults to ratcheting and requires complete coverage. See [quality gates](docs/specifications/Quality-Gates.md) for pull request defaults, overrides and failure statuses.
+Git comparisons require `git` on your `PATH`. `--git HEAD` uses the commit currently checked out. In pull request CI, use a locally available target branch ref or commit to include committed changes from the pull request in the comparison.
+
+For a project without Git history, run the first command from its root to capture a baseline, then review the snapshot. Run the second after making changes. Both scans need complete coverage. Use the same filters, file size limit, rule settings, and severity overrides for both runs.
+
+```sh
+symplex scan . --local --write-baseline review.json
+symplex scan . --ci --baseline review.json
+```
+
+CI defaults to ratcheting. Exit code `1` indicates a failed quality gate, `2` indicates an invocation error, and `3` indicates a scan or comparison failure. See [quality gates](docs/specifications/Quality-Gates.md) for pull request defaults and failure statuses.
 
 ## Embed the engine
 
@@ -36,15 +78,14 @@ For a single Rust, TypeScript or TSX buffer, [symplex-analysis](crates/symplex-a
 
 ## Build and check
 
-Use current stable Rust, Cargo, rustfmt, Clippy and a C11 compiler for the Tree-sitter runtime and grammars. If you manage Rust with rustup, install the components with `rustup component add rustfmt clippy`. Run from the repository root.
+For development, also install rustfmt and Clippy. If you manage Rust with rustup, run `rustup component add rustfmt clippy`. Build and test from the repository root.
 
 ```sh
 cargo build --workspace --locked
-cargo run --locked -p symplex-cli -- --version
 cargo test --workspace --locked
 ```
 
-The version command prints `symplex 0.1.0`. See the [test guide](docs/Testing-Strategy.md) for the full CI checks.
+See the [test guide](docs/Testing-Strategy.md) for the full CI checks.
 
 ## Package a release
 
