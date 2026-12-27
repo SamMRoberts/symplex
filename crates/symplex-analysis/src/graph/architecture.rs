@@ -18,7 +18,7 @@ pub struct ArchitecturePolicy {
 }
 
 /// Repository rules with stable external identities.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ArchitectureRule {
     ForbiddenImport,
     Cycle,

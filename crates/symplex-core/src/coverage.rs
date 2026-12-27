@@ -5,14 +5,28 @@ use crate::{ByteSpan, LogicalPath};
 /// Source-independent reasons for a diagnostic, ordered by code name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DiagnosticCode {
+    /// Grammar initialization failed.
+    Grammar,
+    /// The parser produced an invalid source range.
+    InvalidSpan,
     /// Source bytes could not be decoded as UTF-8.
     InvalidUtf8,
     /// A required token was absent.
     MissingToken,
+    /// Parsing stopped before producing a syntax tree.
+    NoTree,
+    /// Query initialization failed.
+    Query,
+    /// Input exceeded a discovery budget or parser size limit.
+    TooLarge,
     /// The input contained unexpected syntax.
     UnexpectedSyntax,
     /// The input could not be read.
     Unreadable,
+    /// A skipped hook check, independent of parser coverage.
+    UnresolvedStateBinding,
+    /// No grammar is registered for this path.
+    UnsupportedExtension,
 }
 
 /// A problem scoped to its owning [`InputCoverage`]. Carries no source text.

@@ -1,6 +1,6 @@
 # Symplex development plan
 
-**Current status.** Milestones A (A1–A3), B (B1–B4), C (C1–C4), D (D1–D5), E (E1–E5) and F (F1–F3) are implemented. The [analysis library](../crates/symplex-analysis/src/lib.rs) exposes structural facts, versioned metrics, [dependency graphs](specifications/Metrics.md#repository-graph) and [local and architecture findings](specifications/Rules.md). The next task is **G1**. Scanner functionality first reaches the CLI in G3.
+**Current status.** Milestones A through G (A1–G4) are implemented. [Local scans](specifications/Reporting.md) are available through the analysis library and CLI, with text and versioned JSON output. The next task is **H1**. Baseline comparison and enforcement remain planned.
 
 ## Assign one task
 

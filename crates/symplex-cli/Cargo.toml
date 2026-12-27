@@ -11,3 +11,15 @@ workspace = true
 [[bin]]
 name = "symplex"
 path = "src/main.rs"
+
+[dependencies]
+symplex-analysis = { path = "../symplex-analysis" }
+globset = { version = "0.4", default-features = false }
+serde_json = "1"
+serde_core = "1"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+tempfile = { version = "3", default-features = false }

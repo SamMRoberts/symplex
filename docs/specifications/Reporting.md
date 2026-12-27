@@ -1,6 +1,6 @@
 # Configuration and reports
 
-**Input coverage is implemented in A3.** Configuration and reports are planned for G and H. The current executable only supports `--version`. The scan example illustrates a proposed wire format.
+**Implemented in G1–G4.** Run `symplex scan ROOT` for a local advisory scan. Supply an explicit directory. `symplex --version` prints the package version. [Comparisons and quality gates](Quality-Gates.md) belong to milestone H.
 
 ## Input coverage
 
@@ -10,17 +10,67 @@ Supply one `InputCoverage` per [logical path](Symbols.md#source-locations) to `C
 
 ## Inputs and policy
 
-The library accepts explicit source inputs and typed options. The CLI maps user input to those options. Proposed precedence from lowest to highest is mode defaults, repository configuration, then explicit CLI flags. Use the same effective rules, thresholds, and measurement versions for both sides of a comparison.
+Start with local defaults, apply the optional `symplex.json` in the scan root, then apply explicit CLI flags. Each layer must be valid. Rule and severity assignments override individual IDs. Other supplied options replace the corresponding setting, including the entire list for a repeated flag. No parent directory or user settings are consulted.
 
-Expose scan inclusion and exclusion patterns, rule enablement, severity, thresholds, enforcement mode, baseline source, and output format. Validate unknown keys, conflicting baseline sources, unsupported schema versions, and invalid ranges before scanning. Report the key and reason. Avoid echoing file contents or sensitive values.
+| Config key | CLI flag | Value and default |
+| --- | --- | --- |
+| `schema_version` | — | Optional integer 1 |
+| `include` | `--include GLOB` | Array of file globs. Empty selects all supported files |
+| `exclude` | `--exclude GLOB` | Array of file or directory globs. Exclusion wins, empty by default |
+| `max_bytes` | `--max-bytes N` | Per-file bytes from 1 through 16777216, default 1048576 |
+| `rules` | `--rule ID=VALUE` | Array of assignments. Use `on` or `off` for syntax checks and cycles. Use an unsigned 64-bit integer or `off` for each inclusive callable maximum |
+| `severity` | `--severity ID=LEVEL` | Array of overrides, `info` or `warning`. Defaults follow the [rule table](Rules.md). Severity alone never enables a rule |
+| `forbid` | `--forbid FROM=TO` | Array of logical path pairs for [forbidden imports](Rules.md#architecture-checks). Empty disables this rule |
+| `format` | `--format FORMAT` | `text` by default, or `json` |
 
-Paths are relative to an explicit root. Process only supported files within that root. Avoid symlink traversal, generated output, and hidden VCS data. Record what was intentionally excluded separately from files that failed to load.
+The four local syntax checks default to enabled. Numeric limits and both architecture checks default to disabled. Repeat a list flag once per entry. Unknown keys, duplicate keys, duplicate scalar flags, repeated assignments to the same ID within one list, invalid values and unsupported versions fail before discovery. Baseline and enforcement options are unsupported.
+
+For example, in a repository with `ui` and `db` directories, this configuration warns about direct UI imports of database code and callables with more than four parameters.
+
+```json
+{
+  "schema_version": 1,
+  "include": ["ui/**/*.tsx", "db/**/*.ts"],
+  "exclude": ["**/*.test.ts"],
+  "rules": ["quality.parameters=4", "architecture.cycle=on"],
+  "severity": ["typescript.explicit-any=info"],
+  "forbid": ["ui=db"],
+  "format": "json"
+}
+```
+
+Running `symplex scan . --rule quality.parameters=6 --format text` keeps the path filters, cycle check, severity and forbidden boundary, changes the maximum to six and prints text.
+
+### Discovery limits
+
+- Match case-sensitive slash-separated paths relative to the root. Use `*` within a component and `**` across directories. Only regular `.rs`, `.ts` and `.tsx` files supply bytes. Never execute source or plugins.
+- Prune `.git`, `.hg`, `.svn`, `node_modules`, `target`, `dist`, `build`, `coverage`, `.next` and `out`. Record each pruned directory once. Unsupported files, links, special files and filtered paths count as exclusions. A linked root or configuration file is an error. Unix traversal opens children relative to directory handles with no-follow checks. On other systems keep the tree stable during a scan because path checks and opens are separate.
+- Limit configuration to 64 KiB, discovery to 50,000 entries and descent to 64 directories below the root. Invalid logical names or exceeding a traversal limit aborts the invocation. Narrow the root or exclude a directory to avoid descending into it.
+- Visit sorted entries depth first. Retain up to 64 MiB of source bytes across files. A file exceeding the remaining budget or per-file limit fails with `too_large`. Read failures produce `unreadable`. Never analyze a truncated prefix.
 
 ## Shared result
 
-Return the same findings, symbol records, measurements, coverage, and diagnostics to library callers and renderers. Include a schema version, effective policy, comparison status, and summary counts. Order records by logical path, byte range, kind, and stable ID, with a deterministic tie-breaker. Keep wall-clock timing and machine-specific paths out of reproducible output.
+[`symplex_analysis::scan`](../../crates/symplex-analysis/src/report.rs) accepts pairs of `LogicalPath` and `ScanInput` plus a borrowed `ScanPolicy`. Use `Source(&[u8])`, `Excluded`, `Unreadable` or `TooLarge`. Each scan owns its results and performs no I/O. Duplicate paths reject the scan. Other failures remain in the report alongside usable files. The [library tests](../../crates/symplex-analysis/tests/report.rs) exercise input permutations and empty follow-up scans.
 
-The following excerpt illustrates an incomplete local scan with two requested files and no findings from the one readable file.
+Text mode prints each finding with path, one-based Unicode position, severity, stable rule ID and next action. Measured findings include the score and maximum. Architecture findings identify the target. The summary explicitly distinguishes complete and partial results. Diagnostic warnings go to stderr.
+
+### JSON schema version 1
+
+In JSON mode stdout contains exactly one document for a scan, including partial and entirely failed reports. Invocation errors produce only stderr. The [CLI tests](../../crates/symplex-cli/tests/cli.rs) check byte stability across roots and creation orders. No timestamps, absolute machine paths or source excerpts appear in the document.
+
+| Field | Interpretation |
+| --- | --- |
+| `schema_version` | Integer 1. Version incompatible changes separately from measurement and graph conventions |
+| `policy` | Advisory mode, measurement and graph versions, effective filters, per-file budget, rules and severity overrides. Rule values are booleans, numeric maxima or null for disabled limits, and an array of forbidden pairs |
+| `coverage` | Ordered `inputs` with path and status. `requested` excludes intentional skips. `analyzed` counts complete plus incomplete files. Check `complete`, `incomplete`, `failed` and `excluded` separately |
+| `files` | Usable files ordered by path, with language, [symbol records](Symbols.md#extracted-records) and [versioned metrics](Metrics.md). Missing measurements carry an `unavailable` reason |
+| `graph` | Confirmed edges and sites, external and unresolved references, and [graph metrics](Metrics.md#repository-graph). Failed inputs remain nodes. Exclusions do not participate |
+| `findings` | [Rule ID](Rules.md), path, primary span, optional owner, effective severity, confidence, actionable message and typed evidence. Order by path, start, end, ID and then target |
+| `diagnostics` | Path, code and optional span in coverage order. Includes `unresolved_state_binding` for a skipped rule check, which leaves parse coverage unchanged |
+| `summary` | Counts of findings, diagnostics, edges and unresolved references |
+| `comparison`, `gate` | `not_requested` and `unevaluated` in local reports |
+
+Spans use zero-based, half-open UTF-8 byte offsets `{"start":0,"end":3}`. Names, signatures and receivers are spans into the same source revision. A report without findings can still be partial. For example, this excerpt omits the input list and other sections of a two-file report.
 
 ```json
 {
@@ -34,6 +84,6 @@ The following excerpt illustrates an incomplete local scan with two requested fi
 }
 ```
 
-Human output should name the relevant path, line, column, reason, and next action. In JSON mode, stdout contains one machine-readable document. Send progress and human diagnostics to stderr. Retain diagnostic records in the document so agents can identify incomplete coverage.
+### Local exit codes
 
-Verify byte-stable JSON across input permutations and consistency with [source spans](Symbols.md) and [quality decisions](Quality-Gates.md). Explicitly version incompatible changes and reject unsupported snapshot formats.
+A completed advisory run returns 0, including an empty directory or a partial scan with usable input. Invalid invocation, root, configuration or discovery limits return 2. A scan with failed inputs and no usable files returns 3, as does a report output failure. Agents must inspect coverage even on exit 0. [Future enforcement](Quality-Gates.md) will add comparison policy and blocking results.

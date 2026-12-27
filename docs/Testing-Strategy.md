@@ -13,7 +13,7 @@ cargo test --workspace --locked
 
 Inspect package names, targets, and declared dependencies with `cargo metadata --format-version 1 --no-deps --locked`. Check each direct workspace dependency against the [architecture](Architecture.md). Review any lockfile change.
 
-For the current scaffold run `cargo test --locked -p symplex-cli --test cli`. It exercises the compiled binary including stdout, stderr, and status. A request to scan must fail until scanning is implemented. When G adds real scanning, replace that temporary expectation with evidence that a real file was analyzed and a failed scan cannot pass silently.
+Run `cargo test --locked -p symplex-cli --test cli` for the [compiled CLI tests](../crates/symplex-cli/tests/cli.rs). They compare text and parsed JSON with library reports, including coverage, ordering, Unicode positions, stderr and exit status. Run `cargo test --locked -p symplex-cli` to include configuration and bounded discovery fixtures.
 
 ## Red, green, refactor
 

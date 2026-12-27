@@ -1,4 +1,5 @@
-//! Structural analysis of caller-supplied source buffers. Use [`dependency_graph`]
+//! Analyze a repository with [`scan`] or single buffers with [`check`].
+//! Use [`dependency_graph`]
 //! for cross-file links, graph metrics and architecture checks.
 //!
 //! ```
@@ -19,6 +20,7 @@ mod bindings;
 mod graph;
 mod metrics;
 mod react;
+mod report;
 mod rules;
 
 pub use graph::{
@@ -30,6 +32,7 @@ pub use metrics::{
     CallableMetrics, FileMetrics, Halstead, LineCounts, MEASUREMENT_VERSION, Measurement, Metrics,
     Unavailable,
 };
+pub use report::*;
 pub use rules::{CheckedAnalysis, Limits, RuleDiagnostic, RuleOptions, check};
 pub use symplex_core::*;
 pub use symplex_parser::{Language, ParseError};

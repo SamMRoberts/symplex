@@ -1,7 +1,7 @@
 use crate::{Branch, ByteSpan, SourceLocation};
 
 /// Built-in rules. Use [`Self::as_str`] for stable external identities.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RuleId {
     Cognitive,
     Cyclomatic,

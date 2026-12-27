@@ -85,6 +85,15 @@ pub fn check(
     let (parsed, facts, syntax, local) = symplex_parser::extract_for_checks(path, source)?;
     let text = str::from_utf8(source).ok();
     let measured = measure_input(parsed, facts, syntax, text)?;
+    evaluate(measured, &local, text, options)
+}
+
+pub(crate) fn evaluate(
+    measured: MeasuredAnalysis,
+    local: &LocalFacts,
+    text: Option<&str>,
+    options: &RuleOptions,
+) -> Result<CheckedAnalysis, ParseError> {
     let mut reports = Reports {
         path: &measured.analysis.coverage.path,
         findings: Vec::new(),
@@ -95,7 +104,7 @@ pub fn check(
     let analysis = &measured.analysis;
     let rule_diagnostics = match text {
         Some(text) => reports
-            .syntax(analysis, &local, text, options)
+            .syntax(analysis, local, text, options)
             .map_err(|e| {
                 ParseError::InvalidSpan(analysis.coverage.path.clone(), analysis.language, e)
             })?,

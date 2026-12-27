@@ -140,40 +140,77 @@ impl std::error::Error for GraphError {
 pub fn dependency_graph<'a>(
     inputs: impl IntoIterator<Item = (LogicalPath, &'a [u8])>,
 ) -> Result<DependencyGraph, GraphError> {
-    let mut inputs: Vec<_> = inputs.into_iter().collect();
-    inputs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    if let Some(pair) = inputs.windows(2).find(|pair| pair[0].0 == pair[1].0) {
-        return Err(GraphError::Duplicate(DuplicateInput(pair[0].0.clone())));
-    }
-    let paths = Paths::new(inputs.iter().map(|(path, _)| path));
-    let mut pending = Vec::new();
-    let mut blocked = BTreeSet::new();
+    let inputs = ordered(inputs).map_err(GraphError::Duplicate)?;
+    let mut builder = Builder::new(inputs.iter().map(|(path, _)| path));
     let mut records = Vec::with_capacity(inputs.len());
     for (path, bytes) in &inputs {
         let (parsed, facts, tokens) = extract(path, bytes).map_err(GraphError::Parse)?;
         if let Ok(text) = str::from_utf8(bytes) {
-            let invalid =
-                |e| GraphError::Parse(ParseError::InvalidSpan(path.clone(), parsed.language, e));
-            let observed = resolve::references(&paths, path, text, &facts, &tokens, &mut blocked)
-                .map_err(invalid)?;
-            pending.push((path, observed));
+            builder
+                .observe(&parsed, text, &facts, &tokens)
+                .map_err(GraphError::Parse)?;
         }
         records.push(parsed.coverage);
     }
-    // A Rust declaration later in path order can invalidate an earlier use.
-    let mut links = Links::default();
-    for (path, observed) in pending {
-        links.add(path, observed, &blocked);
+    Ok(builder.finish(Coverage::new(records).map_err(GraphError::Duplicate)?))
+}
+
+pub(crate) fn ordered<T>(
+    inputs: impl IntoIterator<Item = (LogicalPath, T)>,
+) -> Result<Vec<(LogicalPath, T)>, DuplicateInput> {
+    let mut inputs: Vec<_> = inputs.into_iter().collect();
+    inputs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    if let Some(pair) = inputs.windows(2).find(|pair| pair[0].0 == pair[1].0) {
+        return Err(DuplicateInput(pair[0].0.clone()));
     }
-    let coverage = Coverage::new(records).map_err(GraphError::Duplicate)?;
-    let metrics = metrics::measure(&coverage, &links.edges, &links.unresolved);
-    Ok(DependencyGraph {
-        coverage,
-        metrics,
-        edges: links.edges,
-        external: links.external,
-        unresolved: links.unresolved,
-    })
+    Ok(inputs)
+}
+
+pub(crate) struct Builder<'a> {
+    paths: Paths<'a>,
+    pending: BTreeMap<LogicalPath, Vec<(DependencySite, Resolution)>>,
+    blocked: BTreeSet<String>,
+}
+
+impl<'a> Builder<'a> {
+    pub(crate) fn new(paths: impl Iterator<Item = &'a LogicalPath>) -> Self {
+        Self {
+            paths: Paths::new(paths),
+            pending: BTreeMap::new(),
+            blocked: BTreeSet::new(),
+        }
+    }
+
+    pub(crate) fn observe(
+        &mut self,
+        parsed: &ParsedInput,
+        text: &str,
+        facts: &SyntaxFacts,
+        tokens: &[Token],
+    ) -> Result<(), ParseError> {
+        let path = &parsed.coverage.path;
+        let observed =
+            resolve::references(&self.paths, path, text, facts, tokens, &mut self.blocked)
+                .map_err(|e| ParseError::InvalidSpan(path.clone(), parsed.language, e))?;
+        self.pending.insert(path.clone(), observed);
+        Ok(())
+    }
+
+    pub(crate) fn finish(self, coverage: Coverage) -> DependencyGraph {
+        // A Rust declaration later in path order can invalidate an earlier use.
+        let mut links = Links::default();
+        for (path, observed) in self.pending {
+            links.add(&path, observed, &self.blocked);
+        }
+        let metrics = metrics::measure(&coverage, &links.edges, &links.unresolved);
+        DependencyGraph {
+            coverage,
+            metrics,
+            edges: links.edges,
+            external: links.external,
+            unresolved: links.unresolved,
+        }
+    }
 }
 
 fn extract(
