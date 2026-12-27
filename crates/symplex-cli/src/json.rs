@@ -1,0 +1,191 @@
+//! Schema v1. Serialize explicit wire names independently of Rust debug output.
+mod files;
+mod graph;
+
+use crate::inputs::Settings;
+use serde_core::{Serialize, Serializer, ser::SerializeMap};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, io::Write};
+use symplex_analysis::*;
+
+/// Stream large arrays so the renderer doesn't build a second repository in memory.
+struct Rows<'a, T, U>(&'a [T], fn(&'a T) -> U);
+impl<T, U: Serialize> Serialize for Rows<'_, T, U> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(self.0.iter().map(self.1))
+    }
+}
+
+pub(crate) fn render(
+    report: &Report,
+    settings: &Settings,
+    outcome: &crate::outcome::Outcome,
+    mut out: impl Write,
+) -> serde_json::Result<()> {
+    let mut writer = serde_json::Serializer::new(&mut out);
+    let mut doc = writer.serialize_map(None)?;
+    doc.serialize_entry("schema_version", &report.schema_version)?;
+    let mut effective = policy(&report.policy, settings);
+    effective["mode"] = crate::outcome::mode(settings.effective_mode()).into();
+    effective["ci"] = settings.ci.into();
+    doc.serialize_entry("policy", &effective)?;
+    doc.serialize_entry("coverage", &coverage(report))?;
+    doc.serialize_entry("files", &Rows(&report.files, files::File))?;
+    doc.serialize_entry("graph", &graph::Graph(&report.graph))?;
+    doc.serialize_entry("findings", &Rows(&report.findings, finding))?;
+    doc.serialize_entry("diagnostics", &Rows(&report.diagnostics, diagnostic))?;
+    let s = report.summary;
+    let summary = json!({
+        "findings": s.findings,
+        "diagnostics": report.diagnostics.len(),
+        "edges": report.graph.edges().len(),
+        "unresolved": report.graph.unresolved().len()
+    });
+    doc.serialize_entry("summary", &summary)?;
+    doc.serialize_entry("comparison", crate::outcome::comparison(report.comparison))?;
+    doc.serialize_entry("comparison_error", &outcome.error)?;
+    doc.serialize_entry("baseline_source", &outcome.source)?;
+    doc.serialize_entry("baseline_revision", &outcome.revision)?;
+    if let Some(changes) = &outcome.assessment {
+        doc.serialize_entry(
+            "changes",
+            &json!({
+                "added":changes.added,"removed":changes.removed,
+                "improved":changes.improved,"worsened":changes.worsened
+            }),
+        )?;
+    }
+    let blocking = outcome
+        .assessment
+        .as_ref()
+        .map_or(&[][..], |a| a.blocking.as_slice());
+    doc.serialize_entry("blocking", blocking)?;
+    if let Some(b) = outcome.baseline_summary {
+        doc.serialize_entry(
+            "baseline_diagnostics",
+            &Rows(&outcome.baseline_diagnostics, diagnostic),
+        )?;
+        doc.serialize_entry("baseline_coverage",&json!({
+            "requested":b.requested,"analyzed":b.analyzed,"incomplete":b.incomplete,"failed":b.failed,
+            "complete":b.incomplete==0 && b.failed==0
+        }))?;
+    }
+    doc.serialize_entry("gate", crate::outcome::gate(report.gate))?;
+    doc.end()
+}
+
+pub(crate) fn policy(policy: &ScanPolicy, settings: &Settings) -> Value {
+    let local = policy.local;
+    let limits = local.limits;
+    let overrides = policy
+        .severity
+        .iter()
+        .map(|(rule, s)| (rule.as_str(), severity(*s)))
+        .collect::<BTreeMap<_, _>>();
+    let forbidden = policy
+        .architecture
+        .forbidden
+        .iter()
+        .map(|b| json!({"from":b.from.as_str(),"to":b.to.as_str()}))
+        .collect::<Vec<_>>();
+    json!({
+        "measurement_version":MEASUREMENT_VERSION,"graph_version":GRAPH_VERSION,
+        "include":settings.include,"exclude":settings.exclude,"max_bytes":settings.max_bytes,
+        "rules":{
+            (RuleId::Cognitive.as_str()):limits.cognitive,(RuleId::Cyclomatic.as_str()):limits.cyclomatic,
+            (RuleId::LogicalOperators.as_str()):limits.logical_operators,(RuleId::Nesting.as_str()):limits.nesting,
+            (RuleId::Parameters.as_str()):limits.parameters,(RuleId::PhysicalLines.as_str()):limits.physical_lines,
+            (RuleId::ConditionalState.as_str()):local.conditional_state,(RuleId::ExplicitAny.as_str()):local.explicit_any,
+            (RuleId::Unwrap.as_str()):local.unwrap,(RuleId::Placeholder.as_str()):local.placeholder,
+            (ArchitectureRule::Cycle.as_str()):policy.architecture.cycles,(ArchitectureRule::ForbiddenImport.as_str()):forbidden
+        },
+        "severity":overrides
+    })
+}
+
+fn coverage(report: &Report) -> Value {
+    let s = report.summary;
+    let inputs = report
+        .coverage
+        .inputs()
+        .iter()
+        .map(|input| {
+            let status = match input.status {
+                InputStatus::Complete => "complete",
+                InputStatus::Excluded => "excluded",
+                InputStatus::Failed => "failed",
+                InputStatus::Incomplete => "incomplete",
+            };
+            json!({"path":input.path.as_str(),"status":status})
+        })
+        .collect::<Vec<_>>();
+    json!({"complete":report.coverage.is_complete(),"requested":s.requested,"analyzed":s.analyzed,
+        "incomplete":s.incomplete,"failed":s.failed,"excluded":s.excluded,"inputs":inputs})
+}
+
+fn diagnostic((path, d): &(LogicalPath, Diagnostic)) -> Value {
+    use DiagnosticCode::*;
+    let code = match d.code {
+        Grammar => "grammar",
+        InvalidSpan => "invalid_span",
+        InvalidUtf8 => "invalid_utf8",
+        MissingToken => "missing_token",
+        NoTree => "no_tree",
+        Query => "query",
+        TooLarge => "too_large",
+        UnexpectedSyntax => "unexpected_syntax",
+        Unreadable => "unreadable",
+        UnresolvedStateBinding => "unresolved_state_binding",
+        UnsupportedExtension => "unsupported_extension",
+    };
+    let mut record = json!({"path":path.as_str(),"code":code});
+    if let Some(range) = d.span {
+        record["span"] = span(range);
+    }
+    record
+}
+
+fn span(range: ByteSpan) -> Value {
+    json!({"start":range.start(),"end":range.end()})
+}
+
+pub(crate) fn severity(value: Severity) -> &'static str {
+    match value {
+        Severity::Info => "info",
+        Severity::Warning => "warning",
+    }
+}
+
+fn finding(f: &ScanFinding) -> Value {
+    let confidence = match f.confidence {
+        Confidence::Review => "review",
+        Confidence::High => "high",
+    };
+    json!({"path":f.primary.path.as_str(),"span":span(f.primary.span),"owner":f.owner.map(span),
+        "rule":f.rule.as_str(),"severity":severity(f.severity),"confidence":confidence,"message":f.message,
+        "evidence":evidence(&f.evidence)})
+}
+
+fn evidence(e: &ScanEvidence) -> Value {
+    let local = match e {
+        ScanEvidence::Edge(edge) => return json!({"kind":"edge","edge":graph::edge(edge)}),
+        ScanEvidence::Local(local) => local,
+    };
+    match *local {
+        Evidence::Measured {
+            value,
+            limit,
+            direction: Direction::Maximum,
+        } => json!({"kind":"measured","value":value,"limit":limit,"direction":"maximum"}),
+        Evidence::Annotation { span: range } => json!({"kind":"annotation","span":span(range)}),
+        Evidence::Method { receiver } => json!({"kind":"method","receiver":span(receiver)}),
+        Evidence::Placeholder { name } => json!({"kind":"placeholder","name":span(name)}),
+        Evidence::Hook {
+            binding,
+            hook,
+            branch,
+        } => {
+            json!({"kind":"hook","binding":span(binding),"hook":span(hook),"branch":files::branch(branch)})
+        }
+    }
+}

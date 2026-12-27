@@ -1,0 +1,67 @@
+# Quality gates and baselines
+
+**Implemented in [H1–H4](../Development-Plan.md#h-baselines-and-quality-gates).** The CLI evaluates gates locally. The repository's [build workflow](../../.github/workflows/ci.yml) runs Rust checks only.
+
+## Choose a gate
+
+Use `symplex scan ROOT` with the [configuration and overrides](Reporting.md#inputs-and-policy) for your project. A plain local scan reports observations and leaves the gate unevaluated. Requesting a mode or comparison evaluates a complete report.
+
+- `--mode advisory` reports all findings without blocking.
+- `--mode strict` blocks all current qualifying warnings, even when unchanged.
+- `--mode regression` blocks newly introduced warnings.
+- `--mode ratcheting` also blocks a higher score or more severe categorical finding.
+
+High-confidence warnings qualify. A review finding requires an explicit `warning` override to block. Informational findings never block. Regression and ratcheting need a baseline. Any supplied baseline must be readable and compatible, even in advisory and strict modes.
+
+Use `--local` or `--ci` to override automatic detection. `CI=1` or `CI=true` (case insensitive) selects CI. In CI with a nonempty `GITHUB_BASE_REF` and no explicit source, the CLI uses `refs/remotes/origin/<GITHUB_BASE_REF>`. Make that ref and its objects available in the checkout. Elsewhere supply `--git REV` or `--baseline PATH` for a comparison.
+
+## Compare individual violations
+
+Local runs default to advisory. CI defaults to ratcheting. The table assumes a complete scan and configured blocking findings. The example uses a maximum allowed score of 10.
+
+| Prior → current | Advisory | Strict | Regression-based | Ratcheting |
+| --- | --- | --- | --- | --- |
+| 8 → 10 | Pass | Pass | Pass | Pass |
+| 8 → 11 | Pass | Fail | Fail | Fail |
+| 18 → 18 | Pass | Fail | Pass | Pass |
+| 25 → 18 | Pass | Fail | Pass | Pass |
+| 18 → 22 | Pass | Fail | Pass | Fail |
+| 18 → 8 | Pass | Pass | Pass | Pass |
+
+A removed finding cannot cancel a new one. Compare numeric values in the unfavorable direction for each metric. For categorical findings compare configured severity when an ordering exists. Advisory still reports all applicable findings.
+
+Match by rule, logical path, qualified symbol, and stable evidence within the symbol. Line shifts alone must not create regressions. Test repeated occurrences and ambiguous matches. Preserve ambiguity as an incomplete comparison instead of silently discarding duplicates.
+
+The [library](../../crates/symplex-analysis/src/gates.rs) offers `current.compare(&prior, mode)` for two reports, `prior.baseline()` to retain compact evidence and `current.apply_gate(mode, Some(&baseline))` to update report statuses. Direct comparisons require compatible versions and local and architecture rules. Severity may differ between supplied reports. Numeric findings compare scores, categorical findings order `info` below `warning`.
+
+Named scopes use their enclosing declarations. Anonymous callables also use a nearby binding or callee when available. Within a scope, evidence includes the method receiver, annotated identifier, macro name or hook call as applicable. Metric findings follow the callable through score changes. Architecture findings use the directed file pair. Renames or changed evidence can appear as removal plus addition. When a matching identity repeats on either side, comparison fails with `ambiguous`. The [gate tests](../../crates/symplex-analysis/tests/gates.rs) exercise these boundaries.
+
+## Baseline sources
+
+- **Git.** For a pull request default to the target branch. Resolve the target to an immutable commit for the run. Read its source without switching branches or modifying the working tree. Use the same policy on both inputs. Report an unavailable target, including a shallow checkout, as a comparison failure.
+- **Snapshot.** Generate a versioned, deterministic file only on explicit request after a complete scan. Include source revision when available, compatibility information, effective policy identity, and comparable findings. Validate before use. Review updates in version control. A normal scan never rewrites the baseline.
+
+### Git revisions
+
+Run `symplex scan . --ci --git HEAD` to compare working files with the last commit. Git must be on PATH. An option-like target or a file selector is invalid. Ambiguous short names, missing objects or Git errors fail comparison. Git reads raw committed blobs under the scan root using the working tree's settings. The CLI never checks out a revision, fetches, runs source filters or publishes results. Each Git operation has a 30-second timeout. The recursive tree listing is limited to 16 MiB and 50,000 entries. Source inputs share the [scan limits](Reporting.md#discovery-limits).
+
+### Reviewed snapshots
+
+Run `symplex scan . --write-baseline review.json` to capture the current tree, then `symplex scan . --ci --baseline review.json` to check it later. Generation is a separate operation with no gate decision. Use a root-relative `.json` path in an existing directory outside version control metadata. The root configuration file and symlinks are ineligible. Write through a temporary file, sync it and rename it into place. A missing or damaged baseline cannot pass a comparison.
+
+Snapshot version 1 allows up to 16 MiB. It carries the report version, completeness, optional HEAD revision, effective policy and ordered findings. HEAD is provenance only, since working files may have edits. Each record stores rule, logical path, severity, fingerprint and numeric score or null. The SHA-256 checksum covers compact, key-sorted JSON excluding the checksum itself. It detects corruption and does not authenticate the author. Review changes before trusting them. Compatibility requires the same measurement and graph versions, rules, severity settings, filters and byte limit. Changing format, mode or CI context alone is safe.
+
+After a reduction from 25 to 18, a baseline of 18 catches an increase to 22. A snapshot still at 25 misses it. Refresh reviewed snapshots after improvements. Never silently fall back to a different source.
+
+## Incomplete results
+
+Keep useful observations and identify failed inputs. Distinguish intentionally excluded files from incomplete analysis of in-scope files. An unresolved reference expected under structural analysis is not itself a scan failure.
+
+| Exit code | Meaning |
+| ---: | --- |
+| 0 | Completed with no blocking violations, or a tolerant local advisory run with clearly marked partial output |
+| 1 | Complete evidence establishes a quality gate failure |
+| 2 | Invalid invocation or configuration |
+| 3 | Required analysis or comparison could not complete |
+
+Validate inputs first. In CI, incomplete coverage takes precedence over a violation result. In local advisory mode, warn and return usable partial findings with the gate explicitly unevaluated. A blocking mode requires complete coverage. An unavailable, damaged or ambiguous baseline returns 3. Agents must inspect the [coverage record](Reporting.md) before treating a report as complete.

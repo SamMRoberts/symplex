@@ -1,0 +1,141 @@
+//! Analyze a repository with [`scan`] or single buffers with [`check`].
+//! Use [`dependency_graph`]
+//! for cross-file links, graph metrics and architecture checks.
+//!
+//! ```
+//! use symplex_analysis::{InputStatus, LogicalPath, Target, analyze};
+//!
+//! let source = "import { load as read } from './store'; export const run = () => read();";
+//! let result = analyze(LogicalPath::new("src/view.ts")?, source.as_bytes())?;
+//! assert_eq!(result.coverage.status, InputStatus::Complete);
+//! let run = result.declarations[0];
+//! assert_eq!(run.name.slice(source)?, "run");
+//! let callee = &result.calls[0].callee;
+//! assert_eq!(callee.caller, Some(run.span));
+//! assert_eq!(callee.target, Target::Binding(result.imports[0].alias.unwrap()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+mod bindings;
+mod gates;
+mod graph;
+mod identity;
+mod metrics;
+mod react;
+mod report;
+mod rules;
+
+pub use gates::*;
+pub use graph::{
+    ArchitectureFinding, ArchitecturePolicy, ArchitectureRule, DependencyEdge, DependencyGraph,
+    DependencyMetrics, DependencySite, ForbiddenImport, GRAPH_VERSION, GraphError, GraphMetrics,
+    UnresolvedDependency, UnresolvedReason, dependency_graph,
+};
+pub use metrics::{
+    CallableMetrics, FileMetrics, Halstead, LineCounts, MEASUREMENT_VERSION, Measurement, Metrics,
+    Unavailable,
+};
+pub use report::*;
+pub use rules::{CheckedAnalysis, Limits, RuleDiagnostic, RuleOptions, check};
+pub use symplex_core::*;
+pub use symplex_parser::{Language, ParseError};
+
+/// Owned facts in source order. All spans share the path in `coverage`.
+/// Supply the same UTF-8 source revision to [`ByteSpan::slice`] to read names,
+/// signatures or receiver expressions. Bindings are local syntax evidence only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Analysis {
+    pub language: Language,
+    pub coverage: InputCoverage,
+    pub declarations: Vec<Declaration>,
+    pub imports: Vec<Import>,
+    pub exports: Vec<Export>,
+    pub references: Vec<Reference>,
+    pub calls: Vec<Call>,
+    /// Function and arrow candidates with JSX return evidence.
+    pub components: Vec<Declaration>,
+    pub jsx: Vec<JsxUse>,
+}
+
+/// Analyze one buffer without I/O or cross-file resolution. Invalid UTF-8
+/// returns failed coverage and empty facts. Recovered trees return incomplete
+/// coverage with diagnostics and usable facts from undamaged regions.
+///
+/// # Errors
+/// Returns the parser's path-specific [`ParseError`] if parsing cannot start
+/// or the grammar produces an invalid source range.
+pub fn analyze(path: LogicalPath, source: &[u8]) -> Result<Analysis, ParseError> {
+    let (parsed, facts) = symplex_parser::extract(path, source)?;
+    assemble(parsed, facts, str::from_utf8(source).ok())
+}
+
+fn assemble(
+    parsed: symplex_parser::ParsedInput,
+    mut facts: symplex_parser::SyntaxFacts,
+    source: Option<&str>,
+) -> Result<Analysis, ParseError> {
+    let mut react = react::ReactFacts::default();
+    if let Some(text) = source {
+        let invalid =
+            |error| ParseError::InvalidSpan(parsed.coverage.path.clone(), parsed.language, error);
+        let bindings = bindings::resolve(&mut facts, text).map_err(invalid)?;
+        if parsed.language != Language::Rust {
+            react = react::classify(&mut facts, &bindings, text).map_err(invalid)?;
+        }
+    }
+    Ok(Analysis {
+        language: parsed.language,
+        coverage: parsed.coverage,
+        declarations: facts.declarations,
+        imports: facts.imports,
+        exports: facts.exports,
+        references: facts.references,
+        calls: facts.calls,
+        components: react.components,
+        jsx: react.jsx,
+    })
+}
+
+/// Structural facts and measurements of the same source revision.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeasuredAnalysis {
+    pub analysis: Analysis,
+    pub metrics: Metrics,
+}
+
+/// Analyze and measure one input with the same coverage and errors as [`analyze`].
+/// Incomplete inputs retain reliable callable scores and omit whole-file totals.
+/// All reported floating-point values are finite and unrounded.
+///
+/// ```
+/// use symplex_analysis::{analyze_with_metrics, LogicalPath, MEASUREMENT_VERSION};
+///
+/// let source = "fn run() { if a && b { if c { work() } } }";
+/// let result = analyze_with_metrics(LogicalPath::new("lib.rs")?, source.as_bytes())?;
+/// assert_eq!(result.metrics.version, MEASUREMENT_VERSION);
+/// let run = &result.metrics.callables[0];
+/// assert_eq!(run.span, result.analysis.declarations[0].span);
+/// assert_eq!((run.cyclomatic, run.cognitive), (4, 4));
+/// assert_eq!((run.max_nesting, run.max_logical_operators), (2, 1));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn analyze_with_metrics(
+    path: LogicalPath,
+    source: &[u8],
+) -> Result<MeasuredAnalysis, ParseError> {
+    let (parsed, facts, syntax) = symplex_parser::extract_with_metrics(path, source)?;
+    measure_input(parsed, facts, syntax, str::from_utf8(source).ok())
+}
+
+fn measure_input(
+    parsed: symplex_parser::ParsedInput,
+    facts: symplex_parser::SyntaxFacts,
+    syntax: symplex_parser::MetricFacts,
+    text: Option<&str>,
+) -> Result<MeasuredAnalysis, ParseError> {
+    let analysis = assemble(parsed, facts, text)?;
+    let metrics = metrics::measure(syntax, text, analysis.coverage.status).map_err(|error| {
+        ParseError::InvalidSpan(analysis.coverage.path.clone(), analysis.language, error)
+    })?;
+    Ok(MeasuredAnalysis { analysis, metrics })
+}
