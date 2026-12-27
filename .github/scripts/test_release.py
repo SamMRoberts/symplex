@@ -29,7 +29,11 @@ class EventTests(unittest.TestCase):
         self.assertEqual(values["tag"], "")
         self.assertEqual(values["version"], "1.2.3")
         builds = json.loads(values["builds"])
-        self.assertEqual(len(builds), 5)
+        self.assertEqual(
+            [(b["target"], b["runner"]) for b in builds if b["target"].startswith("macos-")],
+            [("macos-arm64", "macos-latest")],
+        )
+        self.assertEqual(len(builds), 4)
         for build in builds:
             self.assertTrue(build["runner"])
             self.assertEqual(build.get("archive"), release.archive_name("1.2.3", build["target"]))
@@ -97,7 +101,6 @@ class DraftTests(unittest.TestCase):
         names = [
             "linux-x86_64.tar.gz",
             "linux-arm64.tar.gz",
-            "macos-x86_64.tar.gz",
             "macos-arm64.tar.gz",
             "windows-x86_64.zip",
         ]
@@ -129,7 +132,7 @@ class DraftTests(unittest.TestCase):
     @patch("release.gh")
     def test_missing_package_stops_before_github(self, gh):
         self.files[0].unlink()
-        with self.assertRaisesRegex(ValueError, "archives"):
+        with self.assertRaisesRegex(ValueError, "4 nonempty release archives"):
             self.create()
         gh.assert_not_called()
 

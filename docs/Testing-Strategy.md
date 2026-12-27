@@ -26,9 +26,9 @@ python3 -B .github/scripts/test_release.py
 actionlint .github/workflows/release.yml
 ```
 
-The second command requires [actionlint](https://github.com/rhysd/actionlint). Once [Release Symplex](../.github/workflows/release.yml) is on the default branch, start a manual run. Check that all five native jobs pass, five downloads appear and the draft job is skipped. Each job runs the workspace tests, builds the optimized CLI, extracts its archive, compares the license and version, and checks that a local advisory scan fully analyzes one Rust file.
+The second command requires [actionlint](https://github.com/rhysd/actionlint). Once [Release Symplex](../.github/workflows/release.yml) is on the default branch, start a manual run. Check that all four native jobs pass, four downloads appear and the draft job is skipped. Each job runs the workspace tests, builds the optimized CLI, extracts its archive, compares the license and version, and checks that a local advisory scan fully analyzes one Rust file.
 
-On the next version tag push, check that the draft has the [five expected files](../README.md#package-a-release) and remains unpublished. The workflow rejects a version mismatch before building and checks that the tag still points to the build commit before creating the draft.
+On the next version tag push, check that the draft has the [four expected files](../README.md#package-a-release) and remains unpublished. The workflow rejects a version mismatch before building and checks that the tag still points to the build commit before creating the draft.
 
 If a build fails, fix the cause before retrying. If an upload fails, inspect **Releases** for a partial draft. Compare it with the artifacts from that run and complete missing uploads from the same run before publishing. A rerun stops when a draft or published release already exists for the tag. It never replaces release assets.
 

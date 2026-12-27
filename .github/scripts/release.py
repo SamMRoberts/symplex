@@ -14,8 +14,7 @@ from tempfile import TemporaryDirectory
 TARGETS = {
     "linux-x86_64": ("ubuntu-24.04", "x86_64-unknown-linux-gnu"),
     "linux-arm64": ("ubuntu-24.04-arm", "aarch64-unknown-linux-gnu"),
-    "macos-arm64": ("macos-15", "aarch64-apple-darwin"),
-    "macos-x86_64": ("macos-15-intel", "x86_64-apple-darwin"),
+    "macos-arm64": ("macos-latest", "aarch64-apple-darwin"),
     "windows-x86_64": ("windows-2025", "x86_64-pc-windows-msvc"),
 }
 
@@ -67,7 +66,7 @@ def create_draft(tag, commit, directory):
     if sorted(directory.iterdir()) != files or not all(
         p.is_file() and p.stat().st_size for p in files
     ):
-        raise ValueError("Expected five nonempty release archives")
+        raise ValueError(f"Expected {len(files)} nonempty release archives")
 
     git = "repos/{owner}/{repo}/git"
     ref = gh("api", f"{git}/ref/tags/{tag}")["object"]
