@@ -15,6 +15,8 @@ Inspect package names, targets, and declared dependencies with `cargo metadata -
 
 Run `cargo test --locked -p symplex-cli --test cli` for the [compiled CLI tests](../crates/symplex-cli/tests/cli.rs). They compare text and parsed JSON with library reports, including coverage, ordering, Unicode positions, stderr and exit status. Run `cargo test --locked -p symplex-cli` to include configuration and bounded discovery fixtures.
 
+Run `cargo test --locked -p symplex-analysis --test gates` for the [gate table and matching cases](../crates/symplex-analysis/tests/gates.rs). Run `cargo test --locked -p symplex-cli --test baselines` with Git on PATH for [snapshot, Git and enforcement cases](../crates/symplex-cli/tests/baselines.rs). The fixtures create disposable repositories, control the CI environment per process and compare the original HEAD, index bytes and working files after reads. No remote is required.
+
 ## Red, green, refactor
 
 1. Write a test describing the task's acceptance condition. Run the targeted command and inspect the failure. A misspelled import or missing fixture is insufficient evidence of a behavioral failure.

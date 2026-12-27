@@ -38,6 +38,8 @@ fn missing_unknown_and_extra_arguments_are_rejected() {
 fn invoke(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_symplex"))
         .current_dir(root)
+        .env_remove("CI")
+        .env_remove("GITHUB_BASE_REF")
         .args(["scan", "."])
         .args(args)
         .output()

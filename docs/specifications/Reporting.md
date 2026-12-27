@@ -1,6 +1,6 @@
 # Configuration and reports
 
-**Implemented in G1–G4.** Run `symplex scan ROOT` for a local advisory scan. Supply an explicit directory. `symplex --version` prints the package version. [Comparisons and quality gates](Quality-Gates.md) belong to milestone H.
+**Implemented in G1–G4 and H1–H4.** Run `symplex scan ROOT --local` for local defaults. Supply an explicit directory. `symplex --version` prints the package version. See [comparisons and quality gates](Quality-Gates.md) for enforcement examples.
 
 ## Input coverage
 
@@ -10,7 +10,7 @@ Supply one `InputCoverage` per [logical path](Symbols.md#source-locations) to `C
 
 ## Inputs and policy
 
-Start with local defaults, apply the optional `symplex.json` in the scan root, then apply explicit CLI flags. Each layer must be valid. Rule and severity assignments override individual IDs. Other supplied options replace the corresponding setting, including the entire list for a repeated flag. No parent directory or user settings are consulted.
+Start with local or CI defaults, apply the optional `symplex.json` in the scan root, then apply explicit CLI flags. Each layer must be valid. Rule and severity assignments override individual IDs. Other supplied options replace the corresponding setting, including the entire list for a repeated flag. No parent directory or user settings are consulted.
 
 | Config key | CLI flag | Value and default |
 | --- | --- | --- |
@@ -21,9 +21,14 @@ Start with local defaults, apply the optional `symplex.json` in the scan root, t
 | `rules` | `--rule ID=VALUE` | Array of assignments. Use `on` or `off` for syntax checks and cycles. Use an unsigned 64-bit integer or `off` for each inclusive callable maximum |
 | `severity` | `--severity ID=LEVEL` | Array of overrides, `info` or `warning`. Defaults follow the [rule table](Rules.md). Severity alone never enables a rule |
 | `forbid` | `--forbid FROM=TO` | Array of logical path pairs for [forbidden imports](Rules.md#architecture-checks). Empty disables this rule |
+| `mode` | `--mode MODE` | `advisory` locally, `ratcheting` in CI. Also accepts `strict`, `regression` (alias `regression-based`) |
+| `git` | `--git REV` | Single locally available Git commit revision |
+| `baseline` | `--baseline PATH` | Read a reviewed snapshot relative to the scan root |
+| — | `--write-baseline PATH` | Explicit snapshot generation only |
+| — | `--ci` or `--local` | Override CI detection for this invocation |
 | `format` | `--format FORMAT` | `text` by default, or `json` |
 
-The four local syntax checks default to enabled. Numeric limits and both architecture checks default to disabled. Repeat a list flag once per entry. Unknown keys, duplicate keys, duplicate scalar flags, repeated assignments to the same ID within one list, invalid values and unsupported versions fail before discovery. Baseline and enforcement options are unsupported.
+The four local syntax checks default to enabled. Numeric limits and both architecture checks default to disabled. Repeat a list flag once per entry. Unknown keys, duplicate keys, duplicate scalar flags, repeated assignments to the same ID within one list, invalid values and unsupported versions fail before discovery. Choose at most one baseline source or write operation per layer. A CLI selection replaces the repository selection. Only the command line can request a write.
 
 For example, in a repository with `ui` and `db` directories, this configuration warns about direct UI imports of database code and callables with more than four parameters.
 
@@ -61,14 +66,19 @@ In JSON mode stdout contains exactly one document for a scan, including partial 
 | Field | Interpretation |
 | --- | --- |
 | `schema_version` | Integer 1. Version incompatible changes separately from measurement and graph conventions |
-| `policy` | Advisory mode, measurement and graph versions, effective filters, per-file budget, rules and severity overrides. Rule values are booleans, numeric maxima or null for disabled limits, and an array of forbidden pairs |
+| `policy` | Effective `mode`, Boolean `ci`, measurement and graph versions, effective filters, per-file budget, rules and severity overrides. Rule values are booleans, numeric maxima or null for disabled limits, and an array of forbidden pairs |
 | `coverage` | Ordered `inputs` with path and status. `requested` excludes intentional skips. `analyzed` counts complete plus incomplete files. Check `complete`, `incomplete`, `failed` and `excluded` separately |
 | `files` | Usable files ordered by path, with language, [symbol records](Symbols.md#extracted-records) and [versioned metrics](Metrics.md). Missing measurements carry an `unavailable` reason |
 | `graph` | Confirmed edges and sites, external and unresolved references, and [graph metrics](Metrics.md#repository-graph). Failed inputs remain nodes. Exclusions do not participate |
 | `findings` | [Rule ID](Rules.md), path, primary span, optional owner, effective severity, confidence, actionable message and typed evidence. Order by path, start, end, ID and then target |
 | `diagnostics` | Path, code and optional span in coverage order. Includes `unresolved_state_binding` for a skipped rule check, which leaves parse coverage unchanged |
 | `summary` | Counts of findings, diagnostics, edges and unresolved references |
-| `comparison`, `gate` | `not_requested` and `unevaluated` in local reports |
+| `comparison`, `gate` | Comparison is `not_requested`, `complete` or `incomplete`. Gate is `unevaluated`, `pass` or `fail` |
+| `comparison_error` | Failure code or null. Also check coverage for tolerated local failures |
+| `baseline_source`, `baseline_revision` | `git`, `snapshot`, `write_baseline` or null, and the full commit ID when known |
+| `baseline_coverage`, `baseline_diagnostics` | Present after a Git target scan. Target counts, completeness and path-specific diagnostics are independent of the current scan |
+| `changes` | Present after evaluation. `added`, `worsened` and `improved` index current findings. `removed` indexes baseline findings. Indices start at zero. Lists are empty without a comparison |
+| `blocking` | Zero-based current finding indices responsible for a failed gate. An empty list alone does not establish a pass |
 
 Spans use zero-based, half-open UTF-8 byte offsets `{"start":0,"end":3}`. Names, signatures and receivers are spans into the same source revision. A report without findings can still be partial. For example, this excerpt omits the input list and other sections of a two-file report.
 
@@ -84,6 +94,6 @@ Spans use zero-based, half-open UTF-8 byte offsets `{"start":0,"end":3}`. Names,
 }
 ```
 
-### Local exit codes
+### Exit codes
 
-A completed advisory run returns 0, including an empty directory or a partial scan with usable input. Invalid invocation, root, configuration or discovery limits return 2. A scan with failed inputs and no usable files returns 3, as does a report output failure. Agents must inspect coverage even on exit 0. [Future enforcement](Quality-Gates.md) will add comparison policy and blocking results.
+A completed passing or advisory run returns 0, including an empty local directory or a local advisory partial scan with usable input. A failed gate returns 1. Invalid invocation, root, configuration or discovery limits return 2. Required coverage or baseline failures, failed scans without usable files and output failures return 3. Agents must inspect coverage even on exit 0. See [failure precedence](Quality-Gates.md#incomplete-results).

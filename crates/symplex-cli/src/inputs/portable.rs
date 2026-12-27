@@ -62,3 +62,22 @@ impl Directory {
         File::open(self.checked(name)?)
     }
 }
+
+impl Directory {
+    pub fn replace(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        use std::io::Write;
+        let temp = self.0.join(format!(".symplex-{}.tmp", std::process::id()));
+        let mut file = File::create_new(&temp)?;
+        let operation = || -> io::Result<()> {
+            file.write_all(bytes)?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(&temp, self.0.join(name))
+        };
+        let result = operation();
+        if result.is_err() {
+            fs::remove_file(&temp)?;
+        }
+        result
+    }
+}

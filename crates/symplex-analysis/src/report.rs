@@ -53,6 +53,9 @@ pub enum ScanEvidence {
 /// One ordered finding, including effective severity and all supporting facts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScanFinding {
+    /// Versioned digest of the qualified scope and rule-specific evidence.
+    /// Absent for individual local findings converted without source context.
+    pub fingerprint: Option<[u8; 32]>,
     pub rule: ScanRule,
     pub primary: SourceLocation,
     pub owner: Option<ByteSpan>,
@@ -62,16 +65,20 @@ pub struct ScanFinding {
     pub evidence: ScanEvidence,
 }
 
-/// Local scans make no enforcement decision.
+/// An ordinary scan makes no decision until a gate is evaluated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GateStatus {
     Unevaluated,
+    Pass,
+    Fail,
 }
 
-/// Local scans use no baseline.
+/// Comparison status is independent of whether violations block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ComparisonStatus {
     NotRequested,
+    Complete,
+    Incomplete,
 }
 
 /// In-scope inputs are requested. Analyzed includes partial syntax trees.
@@ -132,7 +139,7 @@ pub fn scan<'a>(
     let mut results = Results::default();
     for (path, input) in &inputs {
         match process(path, *input, &policy.local, &mut builder) {
-            Ok(checked) => results.add(checked),
+            Ok(checked) => results.add(checked, *input),
             Err(record) => results.records.push(record),
         }
     }
@@ -174,14 +181,21 @@ struct Results {
 }
 
 impl Results {
-    fn add(&mut self, checked: CheckedAnalysis) {
+    fn add(&mut self, checked: CheckedAnalysis, input_bytes: ScanInput) {
         let input = &checked.measured.analysis.coverage;
         self.records.push(input.clone());
         if input.status == InputStatus::Failed {
             return;
         }
-        self.findings
-            .extend(checked.findings.into_iter().map(ScanFinding::from));
+        if let ScanInput::Source(bytes) = input_bytes
+            && let Ok(text) = str::from_utf8(bytes)
+        {
+            self.findings.extend(crate::identity::local(
+                &checked.measured.analysis,
+                text,
+                checked.findings,
+            ));
+        }
         for RuleDiagnostic::UnresolvedStateBinding { call } in checked.rule_diagnostics {
             self.diagnostics.push((
                 input.path.clone(),
@@ -295,6 +309,7 @@ impl Summary {
 impl From<Finding> for ScanFinding {
     fn from(f: Finding) -> Self {
         Self {
+            fingerprint: None,
             rule: ScanRule::Local(f.rule),
             primary: f.primary,
             owner: f.owner,
@@ -309,6 +324,7 @@ impl From<Finding> for ScanFinding {
 impl From<ArchitectureFinding> for ScanFinding {
     fn from(f: ArchitectureFinding) -> Self {
         Self {
+            fingerprint: Some(crate::identity::edge(f.edge.to.as_str())),
             rule: ScanRule::Architecture(f.rule),
             primary: f.primary,
             owner: f.owner,

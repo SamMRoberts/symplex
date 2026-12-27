@@ -11,11 +11,22 @@ cargo run --locked -p symplex-cli -- scan crates/symplex-cli/src
 cargo run --locked -p symplex-cli -- scan . --exclude '**/fixtures' --format json
 ```
 
-The first command prints findings with source coordinates and a summary. The second writes one JSON document to stdout and skips the test fixtures, some of which contain deliberate syntax errors. Check `coverage.complete` and `diagnostics` before interpreting findings. Local runs are advisory and a usable partial result can exit successfully. See [configuration, reports and exit codes](docs/specifications/Reporting.md).
+The first command prints findings with source coordinates and a summary. The second writes one JSON document to stdout and skips the test fixtures, some of which contain deliberate syntax errors. Check `coverage.complete` and `diagnostics` before interpreting findings. Local runs default to advisory and a usable partial result can exit successfully. See [configuration, reports and exit codes](docs/specifications/Reporting.md).
+
+## Check for regressions
+
+Use strict mode to block every configured warning. To block only new or worsening violations, compare the working tree with a local Git commit.
+
+```sh
+cargo run --locked -p symplex-cli -- scan crates/symplex-cli/src --local --mode strict
+cargo run --locked -p symplex-cli -- scan crates/symplex-cli/src --ci --git HEAD --format json
+```
+
+For a project without Git history, run `symplex scan . --write-baseline review.json` after a complete scan and review the snapshot. Compare later changes with `symplex scan . --ci --baseline review.json`. CI defaults to ratcheting and requires complete coverage. See [quality gates](docs/specifications/Quality-Gates.md) for pull request defaults, overrides and failure statuses.
 
 ## Embed the engine
 
-Pass logical paths, source bytes and a `ScanPolicy` to [`symplex_analysis::scan`](crates/symplex-analysis/src/report.rs). The returned `Report` includes measured files, graph, findings, diagnostics and coverage. The CLI uses this same entry point.
+Pass logical paths, source bytes and a `ScanPolicy` to [`symplex_analysis::scan`](crates/symplex-analysis/src/report.rs). The returned `Report` includes measured files, graph, findings, diagnostics and coverage. The CLI uses this same entry point. Use [`Report::compare`](crates/symplex-analysis/src/gates.rs) with a prior report and a `GateMode` to evaluate changes without I/O.
 
 Use [`dependency_graph`](crates/symplex-analysis/src/graph.rs) with logical paths and source buffers to inspect [internal dependencies, coupling, cycles and depth](docs/specifications/Metrics.md#repository-graph). Apply [architecture rules](docs/specifications/Rules.md#architecture-checks) with `graph.check_architecture(&policy)`. Check input coverage and unresolved links before interpreting missing edges.
 
@@ -37,7 +48,7 @@ The version command prints `symplex 0.1.0`. See the [test guide](docs/Testing-St
 
 ## Start contributing
 
-Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md). The next planned task is **H1**, comparing individual findings.
+Read [AGENTS.md](AGENTS.md) and the [development plan](docs/Development-Plan.md).
 
 | Document | Use it to |
 | --- | --- |

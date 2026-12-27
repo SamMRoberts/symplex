@@ -19,12 +19,16 @@ impl<T, U: Serialize> Serialize for Rows<'_, T, U> {
 pub(crate) fn render(
     report: &Report,
     settings: &Settings,
+    outcome: &crate::outcome::Outcome,
     mut out: impl Write,
 ) -> serde_json::Result<()> {
     let mut writer = serde_json::Serializer::new(&mut out);
     let mut doc = writer.serialize_map(None)?;
     doc.serialize_entry("schema_version", &report.schema_version)?;
-    doc.serialize_entry("policy", &policy(&report.policy, settings))?;
+    let mut effective = policy(&report.policy, settings);
+    effective["mode"] = crate::outcome::mode(settings.effective_mode()).into();
+    effective["ci"] = settings.ci.into();
+    doc.serialize_entry("policy", &effective)?;
     doc.serialize_entry("coverage", &coverage(report))?;
     doc.serialize_entry("files", &Rows(&report.files, files::File))?;
     doc.serialize_entry("graph", &graph::Graph(&report.graph))?;
@@ -38,22 +42,39 @@ pub(crate) fn render(
         "unresolved": report.graph.unresolved().len()
     });
     doc.serialize_entry("summary", &summary)?;
-    doc.serialize_entry(
-        "comparison",
-        match report.comparison {
-            ComparisonStatus::NotRequested => "not_requested",
-        },
-    )?;
-    doc.serialize_entry(
-        "gate",
-        match report.gate {
-            GateStatus::Unevaluated => "unevaluated",
-        },
-    )?;
+    doc.serialize_entry("comparison", crate::outcome::comparison(report.comparison))?;
+    doc.serialize_entry("comparison_error", &outcome.error)?;
+    doc.serialize_entry("baseline_source", &outcome.source)?;
+    doc.serialize_entry("baseline_revision", &outcome.revision)?;
+    if let Some(changes) = &outcome.assessment {
+        doc.serialize_entry(
+            "changes",
+            &json!({
+                "added":changes.added,"removed":changes.removed,
+                "improved":changes.improved,"worsened":changes.worsened
+            }),
+        )?;
+    }
+    let blocking = outcome
+        .assessment
+        .as_ref()
+        .map_or(&[][..], |a| a.blocking.as_slice());
+    doc.serialize_entry("blocking", blocking)?;
+    if let Some(b) = outcome.baseline_summary {
+        doc.serialize_entry(
+            "baseline_diagnostics",
+            &Rows(&outcome.baseline_diagnostics, diagnostic),
+        )?;
+        doc.serialize_entry("baseline_coverage",&json!({
+            "requested":b.requested,"analyzed":b.analyzed,"incomplete":b.incomplete,"failed":b.failed,
+            "complete":b.incomplete==0 && b.failed==0
+        }))?;
+    }
+    doc.serialize_entry("gate", crate::outcome::gate(report.gate))?;
     doc.end()
 }
 
-fn policy(policy: &ScanPolicy, settings: &Settings) -> Value {
+pub(crate) fn policy(policy: &ScanPolicy, settings: &Settings) -> Value {
     let local = policy.local;
     let limits = local.limits;
     let overrides = policy
@@ -68,7 +89,7 @@ fn policy(policy: &ScanPolicy, settings: &Settings) -> Value {
         .map(|b| json!({"from":b.from.as_str(),"to":b.to.as_str()}))
         .collect::<Vec<_>>();
     json!({
-        "mode":"advisory","measurement_version":MEASUREMENT_VERSION,"graph_version":GRAPH_VERSION,
+        "measurement_version":MEASUREMENT_VERSION,"graph_version":GRAPH_VERSION,
         "include":settings.include,"exclude":settings.exclude,"max_bytes":settings.max_bytes,
         "rules":{
             (RuleId::Cognitive.as_str()):limits.cognitive,(RuleId::Cyclomatic.as_str()):limits.cyclomatic,
@@ -128,7 +149,7 @@ fn span(range: ByteSpan) -> Value {
     json!({"start":range.start(),"end":range.end()})
 }
 
-fn severity(value: Severity) -> &'static str {
+pub(crate) fn severity(value: Severity) -> &'static str {
     match value {
         Severity::Info => "info",
         Severity::Warning => "warning",

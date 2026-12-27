@@ -1,6 +1,6 @@
 # Metrics
 
-**Measurement version 1, implemented in D1–D5.** [`symplex_analysis::analyze_with_metrics`](../../crates/symplex-analysis/src/lib.rs) returns structural analysis and measurements for the same input. `metrics.version` covers the counting rules, token classifications, scopes and formulas below. A change to these conventions requires a new version and a baseline compatibility review. Compare only like versions. [Graph measurements](#repository-graph) have an independent version. [Enforcement](Quality-Gates.md) remains future work.
+**Measurement version 1, implemented in D1–D5.** [`symplex_analysis::analyze_with_metrics`](../../crates/symplex-analysis/src/lib.rs) returns structural analysis and measurements for the same input. `metrics.version` covers the counting rules, token classifications, scopes and formulas below. A change to these conventions requires a new version and a baseline compatibility review. Compare only like versions. [Graph measurements](#repository-graph) have an independent version. [Quality gates](Quality-Gates.md) compare numeric violations under compatible measurement conventions.
 
 `metrics.callables` contains reliable callable measurements in source order. `metrics.file` holds whole-file values only for complete coverage. A damaged callable is skipped with its contents. Reliable siblings remain measurable. Failed decoding yields no callable results. See the [architecture decision](../decisions/007-Measurements.md).
 

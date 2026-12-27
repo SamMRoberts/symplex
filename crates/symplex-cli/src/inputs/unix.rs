@@ -52,3 +52,30 @@ impl Directory {
         Ok(file)
     }
 }
+
+impl Directory {
+    // Keep the temporary and the destination on the same directory handle.
+    pub fn replace(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        use std::io::Write;
+        let temp = format!(".symplex-{}.tmp", std::process::id());
+        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+        let mut file = File::from(fs::openat(
+            &self.0,
+            temp.as_str(),
+            flags,
+            Mode::RUSR | Mode::WUSR,
+        )?);
+        let operation = || -> io::Result<()> {
+            file.write_all(bytes)?;
+            file.sync_all()?;
+            drop(file);
+            fs::renameat(&self.0, temp.as_str(), &self.0, name)?;
+            Ok(())
+        };
+        let result = operation();
+        if result.is_err() {
+            fs::unlinkat(&self.0, temp.as_str(), AtFlags::empty())?;
+        }
+        result
+    }
+}

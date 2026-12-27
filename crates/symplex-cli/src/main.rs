@@ -1,9 +1,10 @@
-//! Local advisory scans and version reporting.
+//! Local and CI scans, baseline operations and version reporting.
 mod inputs;
 mod json;
+mod outcome;
 mod text;
 
-use inputs::{Format, Input, Prepared};
+use inputs::{Format, Prepared};
 use std::{
     env,
     ffi::OsString,
@@ -11,11 +12,11 @@ use std::{
     path::Path,
     process::ExitCode,
 };
-use symplex_analysis::{Report, ScanInput, scan};
+use symplex_analysis::GateStatus;
 
 const USAGE_ERROR: u8 = 2;
 const SCAN_ERROR: u8 = 3;
-const USAGE: &str = "Usage: symplex --version | symplex scan ROOT [--include GLOB] [--exclude GLOB] [--max-bytes N] [--rule ID=VALUE] [--severity ID=LEVEL] [--forbid FROM=TO] [--format text|json]";
+const USAGE: &str = "Usage: symplex --version | symplex scan ROOT [--include GLOB] [--exclude GLOB] [--max-bytes N] [--rule ID=VALUE] [--severity ID=LEVEL] [--forbid FROM=TO] [--format text|json] [--ci | --local] [--mode advisory|strict|regression|ratcheting] [--baseline PATH | --git REV | --write-baseline PATH]";
 
 fn main() -> ExitCode {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
@@ -55,29 +56,21 @@ fn parse(args: &[OsString]) -> Result<Prepared, String> {
 }
 
 fn run(prepared: &Prepared) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    let sources = prepared.inputs.iter().map(|(path, input)| {
-        let input = match input {
-            Input::Source(bytes) => ScanInput::Source(bytes),
-            Input::Excluded => ScanInput::Excluded,
-            Input::TooLarge => ScanInput::TooLarge,
-            Input::Unreadable => ScanInput::Unreadable,
-        };
-        (path.clone(), input)
-    });
-    let report = scan(sources, &prepared.settings.policy)?;
+    let mut report = inputs::analyze(&prepared.inputs, &prepared.settings)?;
+    let outcome = outcome::Outcome::run(prepared, &mut report);
     let mut out = io::BufWriter::new(io::stdout().lock());
     match prepared.settings.format {
-        Format::Text => text::render(&report, prepared, &mut out, io::stderr().lock())?,
-        Format::Json => json::render(&report, &prepared.settings, &mut out)?,
+        Format::Text => text::render(&report, prepared, &outcome, &mut out, io::stderr().lock())?,
+        Format::Json => json::render(&report, &prepared.settings, &outcome, &mut out)?,
     }
     out.flush()?;
-    Ok(status(&report))
-}
-
-fn status(report: &Report) -> ExitCode {
-    if report.summary.analyzed == 0 && report.summary.failed > 0 {
-        ExitCode::from(SCAN_ERROR)
-    } else {
-        ExitCode::SUCCESS
-    }
+    Ok(
+        if outcome.error.is_some() || (report.summary.analyzed == 0 && report.summary.failed > 0) {
+            ExitCode::from(SCAN_ERROR)
+        } else if report.gate == GateStatus::Fail {
+            ExitCode::from(1)
+        } else {
+            ExitCode::SUCCESS
+        },
+    )
 }

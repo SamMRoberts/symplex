@@ -1,6 +1,6 @@
 # Symplex development plan
 
-**Current status.** Milestones A through G (A1–G4) are implemented. [Local scans](specifications/Reporting.md) are available through the analysis library and CLI, with text and versioned JSON output. The next task is **H1**. Baseline comparison and enforcement remain planned.
+**Current status.** Milestones A through H (A1–H4) are implemented. [Scans](specifications/Reporting.md) and [quality gates](specifications/Quality-Gates.md) are available through the analysis library and CLI. The CLI supports Git revisions, reviewed snapshots, text and versioned JSON output.
 
 ## Assign one task
 

@@ -1,6 +1,8 @@
 mod config;
+pub(crate) mod git;
 #[cfg(not(unix))]
 mod portable;
+pub(crate) mod snapshot;
 #[cfg(unix)]
 mod unix;
 #[cfg(not(unix))]
@@ -8,7 +10,7 @@ use portable::Directory;
 #[cfg(unix)]
 use unix::Directory;
 
-pub(crate) use config::{Format, Settings};
+pub(crate) use config::{Format, Settings, Source};
 use std::{
     collections::BTreeMap,
     io::{self, Read},
@@ -48,6 +50,7 @@ pub(crate) enum Input {
 }
 
 pub(crate) struct Prepared {
+    pub root: std::path::PathBuf,
     pub settings: Settings,
     pub inputs: BTreeMap<LogicalPath, Input>,
 }
@@ -68,7 +71,11 @@ pub(crate) fn prepare(root: &Path, args: &[&str]) -> Result<Prepared, String> {
     };
     walk.visit(&dir, "", 0)?;
     let inputs = walk.inputs;
-    Ok(Prepared { settings, inputs })
+    Ok(Prepared {
+        root,
+        settings,
+        inputs,
+    })
 }
 
 fn load_config(dir: &Directory) -> Result<Option<Vec<u8>>, String> {
@@ -195,3 +202,20 @@ fn logical(path: &str) -> Result<LogicalPath, String> {
 #[cfg(test)]
 #[path = "inputs_test.rs"]
 mod tests;
+
+pub(crate) fn analyze(
+    inputs: &BTreeMap<LogicalPath, Input>,
+    settings: &Settings,
+) -> Result<symplex_analysis::Report, symplex_analysis::DuplicateInput> {
+    use symplex_analysis::{ScanInput, scan};
+    let sources = inputs.iter().map(|(path, input)| {
+        let input = match input {
+            Input::Source(bytes) => ScanInput::Source(bytes),
+            Input::Excluded => ScanInput::Excluded,
+            Input::TooLarge => ScanInput::TooLarge,
+            Input::Unreadable => ScanInput::Unreadable,
+        };
+        (path.clone(), input)
+    });
+    scan(sources, &settings.policy)
+}

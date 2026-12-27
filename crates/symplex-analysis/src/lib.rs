@@ -17,12 +17,15 @@
 //! ```
 
 mod bindings;
+mod gates;
 mod graph;
+mod identity;
 mod metrics;
 mod react;
 mod report;
 mod rules;
 
+pub use gates::*;
 pub use graph::{
     ArchitectureFinding, ArchitecturePolicy, ArchitectureRule, DependencyEdge, DependencyGraph,
     DependencyMetrics, DependencySite, ForbiddenImport, GRAPH_VERSION, GraphError, GraphMetrics,

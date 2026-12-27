@@ -1,7 +1,8 @@
 use crate::inputs::{Input, Prepared};
 use std::io::Write;
 use symplex_analysis::{
-    ByteSpan, DiagnosticCode, Evidence, LogicalPath, Report, ScanEvidence, Severity, SourceLocation,
+    ByteSpan, ComparisonStatus, DiagnosticCode, Evidence, LogicalPath, Report, ScanEvidence,
+    Severity, SourceLocation,
 };
 
 type Error = Box<dyn std::error::Error>;
@@ -9,6 +10,7 @@ type Error = Box<dyn std::error::Error>;
 pub(crate) fn render(
     report: &Report,
     prepared: &Prepared,
+    outcome: &crate::outcome::Outcome,
     mut out: impl Write,
     mut err: impl Write,
 ) -> Result<(), Error> {
@@ -40,7 +42,74 @@ pub(crate) fn render(
         let location = location(prepared, path, diagnostic.span)?;
         writeln!(err, "{location} warning: {}", reason(diagnostic.code))?;
     }
+    writeln!(
+        out,
+        "mode {}",
+        crate::outcome::mode(prepared.settings.effective_mode())
+    )?;
+    comparison(report, outcome, &mut out, err)?;
     summary(report, out)?;
+    Ok(())
+}
+
+fn comparison(
+    report: &Report,
+    outcome: &crate::outcome::Outcome,
+    mut out: impl Write,
+    mut err: impl Write,
+) -> std::io::Result<()> {
+    for (path, d) in &outcome.baseline_diagnostics {
+        let at = d
+            .span
+            .map_or(String::new(), |s| format!(" byte {}", s.start()));
+        writeln!(
+            err,
+            "baseline {}{at} warning: {}",
+            path.as_str().escape_debug(),
+            reason(d.code)
+        )?;
+    }
+    match outcome.source {
+        Some("write_baseline") if outcome.error.is_none() => writeln!(out, "snapshot written")?,
+        Some("write_baseline") => writeln!(out, "snapshot write failed")?,
+        Some(source) => writeln!(
+            out,
+            "{source} comparison {}",
+            crate::outcome::comparison(report.comparison)
+        )?,
+        None if report.comparison == ComparisonStatus::Incomplete => {
+            writeln!(out, "comparison incomplete")?
+        }
+        None => (),
+    }
+    if let Some(revision) = &outcome.revision {
+        writeln!(out, "revision {revision}")?;
+    }
+    if let Some(b) = outcome.baseline_summary {
+        writeln!(
+            out,
+            "baseline {}/{} analyzed, {} incomplete, {} failed",
+            b.analyzed, b.requested, b.incomplete, b.failed
+        )?;
+    }
+    if let Some(error) = outcome.error {
+        writeln!(
+            err,
+            "Evaluation incomplete ({error}). Check the baseline and input coverage."
+        )?;
+    }
+    if report.comparison == ComparisonStatus::Complete
+        && let Some(changes) = &outcome.assessment
+    {
+        writeln!(
+            out,
+            "{} added, {} removed, {} worsened, {} improved",
+            changes.added.len(),
+            changes.removed.len(),
+            changes.worsened.len(),
+            changes.improved.len()
+        )?;
+    }
     Ok(())
 }
 
@@ -56,14 +125,15 @@ fn summary(report: &Report, mut out: impl Write) -> std::io::Result<()> {
     let edge_suffix = if edges == 1 { "" } else { "s" };
     writeln!(
         out,
-        "{coverage}: {}/{} analyzed, {} incomplete, {} failed, {} excluded, {} finding{finding_suffix}, {edges} edge{edge_suffix}, {} unresolved, gate unevaluated",
+        "{coverage}: {}/{} analyzed, {} incomplete, {} failed, {} excluded, {} finding{finding_suffix}, {edges} edge{edge_suffix}, {} unresolved, gate {}",
         s.analyzed,
         s.requested,
         s.incomplete,
         s.failed,
         s.excluded,
         s.findings,
-        report.graph.unresolved().len()
+        report.graph.unresolved().len(),
+        crate::outcome::gate(report.gate)
     )
 }
 

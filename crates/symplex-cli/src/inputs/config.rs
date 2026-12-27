@@ -3,7 +3,8 @@ use serde_core::de::{Deserializer, MapAccess, Visitor};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use symplex_analysis::{
-    ArchitectureRule, ForbiddenImport, LogicalPath, RuleId, ScanPolicy, ScanRule, Severity,
+    ArchitectureRule, ForbiddenImport, GateMode, LogicalPath, RuleId, ScanPolicy, ScanRule,
+    Severity,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -12,7 +13,16 @@ pub(crate) enum Format {
     Json,
 }
 
+pub(crate) enum Source {
+    Git(String),
+    Snapshot(LogicalPath),
+    Write(LogicalPath),
+}
+
 pub(crate) struct Settings {
+    pub source: Option<Source>,
+    pub ci: bool,
+    pub mode: Option<GateMode>,
     pub policy: ScanPolicy,
     pub format: Format,
     pub max_bytes: u64,
@@ -25,6 +35,9 @@ pub(crate) struct Settings {
 impl Settings {
     pub(super) fn parse(config: Option<&[u8]>, args: &[&str]) -> Result<Self, String> {
         let mut settings = Self {
+            source: None,
+            ci: false,
+            mode: None,
             policy: ScanPolicy::default(),
             format: Format::Text,
             max_bytes: 1024 * 1024,
@@ -38,8 +51,28 @@ impl Settings {
                 .and_then(|layer| settings.apply(layer))
                 .map_err(|e| format!("symplex.json: {e}"))?;
         }
-        settings.apply(flags(args)?)?;
+        let mut flags = flags(args)?;
+        settings.ci = match flags.remove("context") {
+            Some(v) => v[0] == "--ci",
+            None => std::env::var("CI").is_ok_and(|s| s == "1" || s.eq_ignore_ascii_case("true")),
+        };
+        settings.apply(flags)?;
+        if settings.ci
+            && settings.source.is_none()
+            && let Ok(branch) = std::env::var("GITHUB_BASE_REF")
+            && !branch.is_empty()
+        {
+            settings.source = Some(git_source(&format!("refs/remotes/origin/{branch}"))?);
+        }
         Ok(settings)
+    }
+
+    pub(crate) fn effective_mode(&self) -> GateMode {
+        self.mode.unwrap_or(if self.ci {
+            GateMode::Ratcheting
+        } else {
+            GateMode::Advisory
+        })
     }
 
     pub(super) fn excluded(&self, path: &str) -> bool {
@@ -50,8 +83,20 @@ impl Settings {
     }
 
     fn apply(&mut self, layer: Layer) -> Result<(), String> {
+        if ["baseline", "write_baseline", "git"]
+            .iter()
+            .filter(|k| layer.contains_key(**k))
+            .count()
+            > 1
+        {
+            return Err("conflicting baseline sources".into());
+        }
         for (key, values) in layer {
             match key.as_str() {
+                "mode" => self.mode = Some(mode(&values[0])?),
+                "git" => self.source = Some(git_source(&values[0])?),
+                "baseline" => self.source = Some(Source::Snapshot(snapshot_path(&values[0])?)),
+                "write_baseline" => self.source = Some(Source::Write(snapshot_path(&values[0])?)),
                 "format" => {
                     self.format = match values[0].as_str() {
                         "text" => Format::Text,
@@ -203,22 +248,43 @@ fn flags(args: &[&str]) -> Result<Layer, String> {
     let mut layer = Layer::new();
     let mut args = args.iter().copied();
     while let Some(flag) = args.next() {
+        if matches!(flag, "--ci" | "--local") {
+            if layer.insert("context".into(), vec![flag.into()]).is_some() {
+                return Err("choose one of --ci or --local".into());
+            }
+            continue;
+        }
         let key = match flag {
             "--rule" => "rules",
-            "--severity" => "severity",
-            "--include" => "include",
-            "--exclude" => "exclude",
             "--max-bytes" => "max_bytes",
-            "--format" => "format",
-            "--forbid" => "forbid",
-            _ => return Err(format!("unknown scan option {flag:?}")),
+            "--write-baseline" => "write_baseline",
+            _ => flag
+                .strip_prefix("--")
+                .filter(|name| {
+                    matches!(
+                        *name,
+                        "mode"
+                            | "git"
+                            | "baseline"
+                            | "severity"
+                            | "include"
+                            | "exclude"
+                            | "format"
+                            | "forbid"
+                    )
+                })
+                .ok_or_else(|| format!("unknown scan option {flag:?}"))?,
         };
         let value = args
             .next()
             .filter(|v| !v.starts_with("--"))
             .ok_or_else(|| format!("{flag} requires a value"))?;
         let values = layer.entry(key.into()).or_default();
-        if matches!(key, "format" | "max_bytes") && !values.is_empty() {
+        if matches!(
+            key,
+            "format" | "mode" | "max_bytes" | "git" | "baseline" | "write_baseline"
+        ) && !values.is_empty()
+        {
             return Err(format!("conflicting {flag} settings"));
         }
         values.push(value.into());
@@ -268,6 +334,14 @@ fn repository(bytes: &[u8]) -> Result<Layer, String> {
                     .ok_or("max_bytes expects an unsigned integer")?
                     .to_string(),
             ],
+            "mode" => vec![
+                value
+                    .as_str()
+                    .ok_or("mode expects an enforcement name")?
+                    .into(),
+            ],
+            "git" => vec![value.as_str().ok_or("git expects a revision")?.into()],
+            "baseline" => vec![value.as_str().ok_or("baseline expects a JSON path")?.into()],
             "format" => vec![value.as_str().ok_or("format expects text or json")?.into()],
             "rules" | "severity" | "include" | "exclude" | "forbid" => {
                 let error = || format!("{key} expects an array of strings");
@@ -283,4 +357,39 @@ fn repository(bytes: &[u8]) -> Result<Layer, String> {
         layer.insert(key, values);
     }
     Ok(layer)
+}
+
+fn snapshot_path(path: &str) -> Result<LogicalPath, String> {
+    let invalid =
+        "baseline expects a repository-relative .json file outside VCS data and symplex.json";
+    if !path.ends_with(".json")
+        || path.eq_ignore_ascii_case(super::CONFIG)
+        || path
+            .split('/')
+            .any(|part| matches!(part.to_ascii_lowercase().as_str(), ".git" | ".hg" | ".svn"))
+    {
+        return Err(invalid.into());
+    }
+    LogicalPath::new(path).map_err(|_| invalid.into())
+}
+
+fn git_source(target: &str) -> Result<Source, String> {
+    if target.is_empty()
+        || target.starts_with('-')
+        || target.contains([':', '\0'])
+        || target.chars().any(char::is_whitespace)
+    {
+        return Err("git expects one commit revision, not an option or a path".into());
+    }
+    Ok(Source::Git(target.into()))
+}
+
+fn mode(value: &str) -> Result<GateMode, String> {
+    match value {
+        "advisory" => Ok(GateMode::Advisory),
+        "strict" => Ok(GateMode::Strict),
+        "regression" | "regression-based" => Ok(GateMode::Regression),
+        "ratcheting" => Ok(GateMode::Ratcheting),
+        _ => Err("mode expects advisory, strict, regression or ratcheting".into()),
+    }
 }
