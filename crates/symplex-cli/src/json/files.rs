@@ -7,6 +7,7 @@ impl Serialize for File<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let a = &self.0.analysis;
         let language = match a.language {
+            Language::Go => "go",
             Language::Python => "python",
             Language::CSharp => "csharp",
             Language::Rust => "rust",

@@ -147,6 +147,7 @@ fn measure_input(
 fn generated(path: &LogicalPath, text: &str) -> bool {
     let path = path.as_str();
     match Language::from_path(path) {
+        Some(Language::Go) => generated_go(text),
         Some(Language::Python) => path.ends_with(".pyi") || generated_python(path, text),
         Some(Language::JavaScript | Language::Jsx) => {
             path.rsplit_once('.')
@@ -162,6 +163,29 @@ fn generated(path: &LogicalPath, text: &str) -> bool {
         }
         _ => false,
     }
+}
+
+fn generated_go(text: &str) -> bool {
+    let mut prefix = text.trim_start_matches('\u{feff}').trim_start();
+    while !prefix.is_empty() {
+        if prefix.starts_with("//") {
+            let (line, rest) = prefix.split_once('\n').unwrap_or((prefix, ""));
+            if line.starts_with("// Code generated ")
+                && line.trim_end_matches('\r').ends_with(" DO NOT EDIT.")
+            {
+                return true;
+            }
+            prefix = rest.trim_start();
+        } else if let Some(block) = prefix.strip_prefix("/*") {
+            let Some((_, rest)) = block.split_once("*/") else {
+                return false;
+            };
+            prefix = rest.trim_start();
+        } else {
+            break;
+        }
+    }
+    false
 }
 
 fn generated_header(text: &str, matches: impl Fn(&str) -> bool) -> bool {

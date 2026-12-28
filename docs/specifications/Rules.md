@@ -44,6 +44,21 @@ For unused code, restrict suggestions to simple private bindings in complete fil
 
 JavaScript and JSX share the existing complexity, flow, class, state, async, duplication, architecture and React checks with TypeScript. The same IDs, thresholds and gate settings apply. The `react.conditional-state` check uses confirmed React bindings from ES imports or supported CommonJS requires. A local parameter can shadow an imported hook. The `typescript.explicit-any` check remains specific to TypeScript and TSX. See the [JavaScript tests](../../crates/symplex-analysis/tests/javascript.rs).
 
+## Go checks
+
+| Rule | Default | Evidence and risk |
+| --- | --- | --- |
+| `go.defer-time-since` | Warning | A direct argument to a deferred call invokes `time.Since`. The interval is measured immediately. Evaluate it in a deferred closure. |
+| `go.negative-channel-size` | Warning | A direct built-in `make` call supplies a negative integer literal as a channel capacity. |
+| `go.negative-slice-bound` | Warning | A slice start, end or capacity is a negative integer literal. A single index may be a valid map key. |
+| `go.defer-in-loop` | Review | Deferred cleanup accumulates until the function returns. Function literals start a new scope. |
+| `go.dot-import` | Review | A dot import can obscure which package defines a name. Blank imports are separate. |
+| `go.sleep-duration` | Review | A positive integer literal passed to `time.Sleep` means nanoseconds. Confirm the intended unit. |
+| `go.panic-call` | Off | Review direct calls to the built-in `panic` for recoverable failures. |
+| `go.print-call` | Off | Review direct built-in `print` and `println` calls for leftover debugging output. |
+
+Time checks require a matching import of `time`, including aliases. Local shadowing suppresses built-in and time checks. Shared checks include unreachable statements, direct recursion, unused parameters and locals, self-assignment, mutable globals, credentials and duplication. Count named and embedded struct fields and exported top-level declarations per file. See the [Go fixtures](../../crates/symplex-analysis/tests/go.rs).
+
 ## Python checks
 
 | Stable ID | Default | Evidence and limits |
@@ -130,7 +145,7 @@ Shared mutable default arguments remain deferred. Rust has no default arguments 
 
 ## Structural duplication
 
-Use repository `scan` for same-file and cross-file copies. The single-buffer `check` has no duplication index. Compare Python, C# and Rust within their own language groups. JavaScript, JSX, TypeScript and TSX share one group. Analyze callable bodies, expression bodies and runs of consecutive sibling statements in intact blocks. Count keywords, names, operators, literals and punctuation. For example, `let total = price * tax;` contributes seven tokens. Block delimiters surrounding the selected run stay outside it. Ignore comments and formatting between tokens.
+Use repository `scan` for same-file and cross-file copies. The single-buffer `check` has no duplication index. Compare Go, Python, C# and Rust within their own language groups. JavaScript, JSX, TypeScript and TSX share one group. Analyze callable bodies, expression bodies and runs of consecutive sibling statements in intact blocks. Count keywords, names, operators, literals and punctuation. For example, `let total = price * tax;` contributes seven tokens. Block delimiters surrounding the selected run stay outside it. Ignore comments and formatting between tokens.
 
 Verify each candidate with a fresh one-to-one correspondence of known parameters and simple local bindings. Keep operators, literal spellings, properties, call targets and unresolved names distinct. An altered literal interrupts that run. Prefer longer non-overlapping matches and emit one finding per selected occurrence with one peer location. Similar boilerplate can be intentional. Destructuring, ambiguous binding and dialect-specific syntax can prevent a match.
 
@@ -138,7 +153,7 @@ The repository index accepts up to 1,000,000 input tokens from files with eligib
 
 ## General quality
 
-These rules support Rust, JavaScript, JSX, TypeScript, TSX, C# and Python. Each requires a reliable [version 1 callable measurement](Metrics.md#per-callable). Each has warning severity and high confidence. The primary span and owner both identify the measured callable, including anonymous callbacks. Evidence contains the value, configured limit and direction (`Maximum`). Only values strictly above an enabled limit trigger. Unavailable scores produce no finding. See the [boundary tests](../../crates/symplex-analysis/tests/limits.rs).
+These rules support Rust, Go, JavaScript, JSX, TypeScript, TSX, C# and Python. Each requires a reliable [version 1 callable measurement](Metrics.md#per-callable). Each has warning severity and high confidence. The primary span and owner both identify the measured callable, including anonymous callbacks. Evidence contains the value, configured limit and direction (`Maximum`). Only values strictly above an enabled limit trigger. Unavailable scores produce no finding. See the [boundary tests](../../crates/symplex-analysis/tests/limits.rs).
 
 | ID | Measure and risk | Review consideration and remedy |
 | --- | --- | --- |

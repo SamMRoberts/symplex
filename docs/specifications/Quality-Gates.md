@@ -118,3 +118,7 @@ Python has an independent `python` policy marker with value 1. Selecting any Pyt
 ## JavaScript snapshots
 
 Selecting any `.js`, `.jsx`, `.mjs` or `.cjs` source records the independent `javascript` policy marker with value 1. This includes generated files and complexity-only scans. An older unmarked snapshot yields `incompatible_snapshot` and exit 3 when JavaScript is selected. Review a complete scan and use `symplex scan . --write-baseline review.json` with matching settings, or use `--git REV` to scan both revisions. Removing the last JavaScript file still permits comparison to a marked baseline. Scans without JavaScript retain compatibility with otherwise matching historical snapshots.
+
+## Go snapshots
+
+Selecting Go records the independent `go` policy marker with value 1. This includes generated sources, tests and complexity-only scans. A module file alone does not activate the marker. A comparison with an older unmarked snapshot reports `incompatible_snapshot` and exits 3 without modifying the snapshot. Review a complete scan and refresh the baseline with matching settings or use `--git REV`. Removing the last Go file permits comparison against a marked snapshot with matching Go settings. Otherwise compatible snapshots remain valid when Go is absent.

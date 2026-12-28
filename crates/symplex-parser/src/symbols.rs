@@ -1,5 +1,6 @@
 mod commonjs;
 mod declarations;
+mod go;
 mod jsx;
 mod modules;
 pub(crate) mod python;
@@ -71,6 +72,9 @@ impl Context {
         facts
             .additional
             .observe(node, source, &mut self.control, self.in_test)?;
+        if language == Language::Go {
+            facts.observe_go(node, source, &self.control)?;
+        }
         if language == Language::Python {
             facts.observe_python(node, source, &self.control)?;
         }
@@ -97,7 +101,8 @@ impl Context {
             }
             "block" | "statement_block" | "declaration_list" | "catch_clause" | "for_statement"
             | "for_in_statement" | "class_body" => self.lexical = checked_span(node, source)?,
-            "lambda_expression"
+            "func_literal"
+            | "lambda_expression"
             | "anonymous_method_expression"
             | "arrow_function"
             | "function_expression"
@@ -173,6 +178,9 @@ impl SyntaxFacts {
                 }
                 ctx.observe(node, source, language, local.as_deref_mut())?;
                 self.python_node(node, source, ctx, &mut names)
+            } else if language == Language::Go {
+                ctx.observe(node, source, language, local.as_deref_mut())?;
+                self.go_node(node, source, ctx, local.as_deref_mut())
             } else {
                 if matches!(language, Language::JavaScript | Language::Jsx) {
                     commonjs.observe(node, source, ctx.caller)?;

@@ -196,15 +196,30 @@ impl Walk<'_> {
 }
 
 fn selected_source(path: &str, settings: &Settings) -> bool {
-    if path.ends_with(".csproj") || path.ends_with(".cs") {
-        if path.split('/').any(|part| matches!(part, "bin" | "obj")) {
-            return false;
-        }
-        if path.ends_with(".csproj") {
-            return true;
-        }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match name {
+        "go.mod" => !vendored(path),
+        "pyproject.toml" => true,
+        _ if name.ends_with(".csproj") => !dotnet_output(path),
+        _ => match Language::from_path(path) {
+            None => false,
+            Some(Language::CSharp) if dotnet_output(path) => false,
+            Some(Language::Go) if vendored(path) => false,
+            Some(_) => settings.included(path),
+        },
     }
-    python_project(path) || (Language::from_path(path).is_some() && settings.included(path))
+}
+
+fn vendored(path: &str) -> bool {
+    path.split('/').any(|part| part == "vendor")
+}
+
+fn dotnet_output(path: &str) -> bool {
+    path.split('/').any(|part| matches!(part, "bin" | "obj"))
+}
+
+fn go_module(path: &str) -> bool {
+    path.rsplit('/').next() == Some("go.mod")
 }
 
 fn python_project(path: &str) -> bool {
@@ -232,9 +247,11 @@ pub(crate) fn analyze(
 ) -> Result<symplex_analysis::Report, symplex_analysis::DuplicateInput> {
     use symplex_analysis::{ScanInput, scan};
     let projects = selected_language(inputs, &[Language::CSharp]);
+    let go = selected_language(inputs, &[Language::Go]);
     let python = selected_language(inputs, &[Language::Python]);
     let sources = inputs
         .iter()
+        .filter(|(path, _)| go || !go_module(path.as_str()))
         .filter(|(path, _)| python || !python_project(path.as_str()))
         .filter(|(path, _)| projects || !path.as_str().ends_with(".csproj"))
         .map(|(path, input)| {

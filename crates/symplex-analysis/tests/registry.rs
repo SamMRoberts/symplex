@@ -11,6 +11,14 @@ const EXPECTED_IDS: &[&str] = &[
     "csharp.rethrow",
     "csharp.return-disposed",
     "csharp.shared-lock",
+    "go.defer-in-loop",
+    "go.defer-time-since",
+    "go.dot-import",
+    "go.negative-channel-size",
+    "go.negative-slice-bound",
+    "go.panic-call",
+    "go.print-call",
+    "go.sleep-duration",
     "python.assert-tuple",
     "python.bare-except",
     "python.call-default",
@@ -63,6 +71,8 @@ const EXPECTED_IDS: &[&str] = &[
     "typescript.explicit-any",
 ];
 const OPTIONAL_TOGGLES: &[&str] = &[
+    "go.panic-call",
+    "go.print-call",
     "python.call-default",
     "python.print-call",
     "csharp.http-client-loop",

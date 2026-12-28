@@ -20,6 +20,7 @@ Invalid UTF-8 produces a file-level `InvalidUtf8` diagnostic before span constru
 | `.js`, `.mjs`, `.cjs` | JavaScript | ES modules, CommonJS, methods and destructuring |
 | `.jsx` | JavaScript with JSX | React components, nested elements and hooks |
 | `.ts` | TypeScript | A type assertion such as `<User>value` and an exported arrow function |
+| `.go` | Go | Functions, methods, interfaces, generics, package imports, range variables and function literals |
 | `.py`, `.pyi` | Python | Decorated async methods, aliases, relative imports, comprehensions, lambdas and type stubs |
 | `.cs` | C# | File-scoped namespaces, partial classes, records, local functions and lambdas |
 | `.tsx` | TSX | A component returning `<User />` and a hook call |
@@ -37,6 +38,8 @@ Use [`symplex_analysis::analyze(LogicalPath, &[u8])`](../../crates/symplex-analy
 ### Declarations and scopes
 
 The declaration span identifies a declaration within one input. Follow `scope` to the enclosing declaration span to reconstruct the qualified name. Rust implementations use the written type as their name, so `impl A` and `impl B` can both declare `run`. The signature ends before the body, with trailing whitespace removed. Bodyless items use the entire declaration. Visibility records explicit Rust, C# and TypeScript modifiers.
+
+Go records the package clause as a module, named types, aliases, interface methods, receiver methods, functions and individual variable and constant names. Uppercase initial letters mark exports. Grouped bindings use individual name spans and share the statement signature. Track parameters, receivers, local declarations, short declarations and range bindings structurally. Selector calls record a receiver. Import aliases bind explicitly. Without an alias the last path segment is a lexical candidate, which can differ from the declared package name. No type inference or cross-file binding is assumed. See [Go modules](Metrics.md#go-modules).
 
 Python records classes, functions, methods and first simple assignment declarations. Decorated methods keep their class scope. Function and lambda scopes contain parameter and local bindings across branches. Comprehensions have a separate lexical extent. Calls record direct, attribute and dynamic forms. An import records each specifier with its module and optional alias. Future features introduce no local binding. See [Python projects](Metrics.md#python-projects) for import resolution.
 

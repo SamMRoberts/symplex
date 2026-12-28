@@ -2,6 +2,8 @@
 //! literals remain spans in the input revision.
 mod branches;
 mod csharp;
+mod go;
+pub use go::GoFacts;
 mod python;
 pub use csharp::CSharpFacts;
 pub use python::PythonFacts;
@@ -15,6 +17,7 @@ pub use values::{Binding, Invocation, LiteralValue, Write};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Facts {
     pub csharp: CSharpFacts,
+    pub go: GoFacts,
     pub python: PythonFacts,
     pub functions: Vec<Function>,
     pub cases: Vec<(Site, u64)>,
@@ -150,6 +153,10 @@ impl Facts {
                 scope.ternary = true;
                 self.condition(node, text, scope)?;
             }
+            "expression_switch_statement" | "type_switch_statement" | "select_statement" => {
+                let count = items(node).filter(|c| crate::metrics::go_case(*c)).count();
+                self.cases.push((site(node, text, scope)?, count as u64));
+            }
             "switch_expression" => {
                 let count = items(node)
                     .filter(|n| crate::metrics::csharp_case(*n))
@@ -199,6 +206,9 @@ impl Facts {
                     "if_statement"
                         | "if_expression"
                         | "ternary_expression"
+                        | "type_switch_statement"
+                        | "expression_switch_statement"
+                        | "select_statement"
                         | "switch_statement"
                         | "match_expression"
                         | "match_statement"

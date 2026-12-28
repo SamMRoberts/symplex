@@ -17,6 +17,14 @@ macro_rules! rule_ids {
 }
 
 rule_ids! {
+    GoDeferInLoop => "go.defer-in-loop",
+    GoDeferTimeSince => "go.defer-time-since",
+    GoDotImport => "go.dot-import",
+    GoNegativeChannelSize => "go.negative-channel-size",
+    GoNegativeSliceBound => "go.negative-slice-bound",
+    GoPanicCall => "go.panic-call",
+    GoPrintCall => "go.print-call",
+    GoSleepDuration => "go.sleep-duration",
     PythonAssertTuple => "python.assert-tuple",
     PythonBareExcept => "python.bare-except",
     PythonCallDefault => "python.call-default",

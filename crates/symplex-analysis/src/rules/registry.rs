@@ -238,6 +238,70 @@ impl Rule for GraphRule {
 // Register each built-in once, grouped by the input its check needs.
 pub(super) static SYNTAX: &[SyntaxRule] = &[
     SyntaxRule {
+        id: RuleId::GoDeferInLoop,
+        check: super::go::defer_in_loop,
+        option: SyntaxOption::Toggle(|o| &mut o.go_defer_in_loop),
+        metadata: RuleMetadata::review(
+            "A defer inside a loop runs when the function returns. Check for accumulated resources.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoDeferTimeSince,
+        check: super::go::defer_time_since,
+        option: SyntaxOption::Toggle(|o| &mut o.go_defer_time_since),
+        metadata: RuleMetadata::warning(
+            "Deferred arguments are evaluated immediately. Measure elapsed time inside a deferred closure.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoDotImport,
+        check: super::go::dot_import,
+        option: SyntaxOption::Toggle(|o| &mut o.go_dot_import),
+        metadata: RuleMetadata::review(
+            "A dot import hides the origin of package names. Consider a qualified import.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoNegativeChannelSize,
+        check: super::go::negative_channel_size,
+        option: SyntaxOption::Toggle(|o| &mut o.go_negative_channel_size),
+        metadata: RuleMetadata::warning(
+            "A channel cannot have a negative buffer size. Use a nonnegative capacity.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoNegativeSliceBound,
+        check: super::go::negative_slice_bound,
+        option: SyntaxOption::Toggle(|o| &mut o.go_negative_slice_bound),
+        metadata: RuleMetadata::warning(
+            "A slice bound cannot be a negative constant. Check the range before slicing.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoPanicCall,
+        check: super::go::panic_call,
+        option: SyntaxOption::Toggle(|o| &mut o.go_panic_call),
+        metadata: RuleMetadata::review(
+            "Review whether this panic can be handled with a returned error.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoPrintCall,
+        check: super::go::print_call,
+        option: SyntaxOption::Toggle(|o| &mut o.go_print_call),
+        metadata: RuleMetadata::review(
+            "Built-in print and println are debugging aids. Check whether this output belongs in production.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoSleepDuration,
+        check: super::go::sleep_duration,
+        option: SyntaxOption::Toggle(|o| &mut o.go_sleep_duration),
+        metadata: RuleMetadata::review(
+            "An integer passed to time.Sleep is measured in nanoseconds. Check whether a duration unit is missing.",
+        ),
+    },
+    SyntaxRule {
         id: RuleId::PythonAssertTuple,
         check: super::python::assert_tuple,
         option: SyntaxOption::Toggle(|o| &mut o.python_assert_tuple),

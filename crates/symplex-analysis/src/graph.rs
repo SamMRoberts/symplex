@@ -1,6 +1,8 @@
 mod architecture;
 mod csharp;
+mod go;
 mod metrics;
+mod project;
 mod python;
 mod resolve;
 
@@ -170,6 +172,7 @@ pub(crate) fn ordered<T>(
 }
 
 pub(crate) struct Builder<'a> {
+    pub(crate) go: go::Repository,
     pub(crate) python: python::Projects,
     pub(crate) csharp: csharp::Repository,
     paths: Paths<'a>,
@@ -182,6 +185,7 @@ impl<'a> Builder<'a> {
     pub(crate) fn new(paths: impl Iterator<Item = &'a LogicalPath>) -> Self {
         Self {
             paths: Paths::new(paths),
+            go: Default::default(),
             python: Default::default(),
             csharp: Default::default(),
             pending: BTreeMap::new(),
@@ -200,6 +204,10 @@ impl<'a> Builder<'a> {
         let path = &parsed.coverage.path;
         if crate::generated(path, text) {
             self.generated.insert(path.clone());
+        }
+        if parsed.language == crate::Language::Go {
+            self.go.observe(path, text, facts);
+            return Ok(());
         }
         if parsed.language == crate::Language::Python {
             self.pending.insert(
@@ -224,6 +232,7 @@ impl<'a> Builder<'a> {
         // A Rust declaration later in path order can invalidate an earlier use.
         let mut links = Links::default();
         self.pending.extend(self.csharp.resolve());
+        self.pending.extend(self.go.resolve());
         for (path, observed) in self.pending {
             links.add(&path, observed, &self.blocked);
         }

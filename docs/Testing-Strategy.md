@@ -107,3 +107,7 @@ Run `cargo test --locked -p symplex-analysis --test python` for syntax recovery,
 ## JavaScript regression coverage
 
 Run `cargo test --locked -p symplex-analysis --test javascript` for grammar recovery, callable scores, JSX and React, ES modules, CommonJS shadowing and mixed-language duplication. Run `cargo test --locked -p symplex-cli --test baselines javascript` for extension discovery, JSON tags, snapshots, Git and gate behavior. Check the README commands without Node.js on the executable search path.
+
+## Go regression coverage
+
+Run `cargo test --locked -p symplex-analysis --test go` for symbols, control flow, token counts, package boundaries, generated context and rule counterexamples. Run `cargo test --locked -p symplex-cli --test baselines go_` for selection, Git revisions, snapshots and gates. Check the README commands with an empty executable search path.

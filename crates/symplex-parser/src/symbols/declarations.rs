@@ -4,6 +4,7 @@ use tree_sitter::Node;
 
 pub(super) fn kind(node: Node<'_>, language: Language) -> Option<DeclarationKind> {
     match language {
+        Language::Go => super::go::kind(node),
         Language::Python => super::python::kind(node),
         Language::CSharp => csharp_kind(node),
         Language::Rust => rust_kind(node),
@@ -45,6 +46,9 @@ pub(super) fn declaration(
     let Some(name) = node
         .child_by_field_name(field)
         .or_else(|| match node.kind() {
+            "package_clause" => node
+                .named_children(&mut node.walk())
+                .find(|n| !n.is_extra()),
             "operator_declaration" => node.child_by_field_name("operator"),
             "conversion_operator_declaration" => node.child_by_field_name("type"),
             _ => None,

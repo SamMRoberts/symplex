@@ -43,8 +43,17 @@ impl LocalFacts {
             duplicates.observe(node, text, owner)?;
         }
         match node.kind() {
-            "integer" | "float" | "number" | "integer_literal" | "float_literal" | "string"
-            | "string_literal" | "raw_string_literal" => {
+            "int_literal"
+            | "interpreted_string_literal"
+            | "rune_literal"
+            | "integer"
+            | "float"
+            | "number"
+            | "integer_literal"
+            | "float_literal"
+            | "string"
+            | "string_literal"
+            | "raw_string_literal" => {
                 if let Some(literals) = &mut self.literals {
                     literals.extend(logic_literal(node, text)?);
                 }
@@ -58,7 +67,8 @@ impl LocalFacts {
                     });
                 }
             }
-            "block" | "statement_block" | "switch_section" | "switch_case" | "switch_default" => {
+            "statement_list" | "block" | "statement_block" | "switch_section" | "switch_case"
+            | "switch_default" => {
                 if let Some(owner) = owner {
                     self.sequences.push(sequence(node, owner, text)?);
                 }
@@ -252,12 +262,19 @@ pub(crate) fn executable(n: Node<'_>) -> bool {
 }
 
 fn sequence(node: Node<'_>, owner: ByteSpan, source: &str) -> Result<Sequence, SpanError> {
-    let mut statements = vec![];
+    let mut statements: Vec<Statement> = vec![];
     let case = node.child_by_field_name("value");
     for child in node
         .named_children(&mut node.walk())
         .filter(|n| executable(*n) && Some(*n) != case)
     {
+        // A Go goto can enter here even when the preceding statement exits.
+        if node.kind() == "statement_list"
+            && child.kind() == "labeled_statement"
+            && let Some(previous) = statements.last_mut()
+        {
+            previous.exits = false;
+        }
         statements.push(Statement {
             span: checked_span(child, source)?,
             exits: exits(child),
@@ -294,7 +311,7 @@ pub(crate) fn always_exits(node: Node<'_>, allow_jump: bool) -> bool {
                 };
                 pending.push(inner);
             }
-            "statement_block" | "block" => {
+            "statement_list" | "statement_block" | "block" => {
                 let Some(last) = last_statement(n) else {
                     return false;
                 };
@@ -439,11 +456,11 @@ impl DuplicateFacts {
         owner: Option<ByteSpan>,
     ) -> Result<(), SpanError> {
         if let Some(owner) = owner
-            && matches!(n.kind(), "block" | "statement_block")
+            && matches!(n.kind(), "block" | "statement_block" | "statement_list")
         {
             let statements = n
                 .named_children(&mut n.walk())
-                .filter(|c| !c.is_extra())
+                .filter(|c| !c.is_extra() && c.kind() != "statement_list")
                 .map(|s| checked_span(s, text))
                 .collect::<Result<Vec<_>, _>>()?;
             if !statements.is_empty() {

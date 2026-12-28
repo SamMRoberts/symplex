@@ -52,6 +52,13 @@ impl Facts {
             .flat_map(items)
             .chain(node.child_by_field_name("parameter"));
         for (index, p) in params.enumerate() {
+            if matches!(
+                p.kind(),
+                "parameter_declaration" | "variadic_parameter_declaration"
+            ) {
+                self.go_parameters(p, body, text, scope)?;
+                continue;
+            }
             if items(p).any(|node| node.kind() == "accessibility_modifier") || token(p, "readonly")
             {
                 continue;
@@ -182,7 +189,7 @@ impl Facts {
         Ok(())
     }
 
-    fn write(
+    pub(super) fn write(
         &mut self,
         node: Node<'_>,
         left: Node<'_>,
@@ -193,8 +200,15 @@ impl Facts {
         if left.kind() != "identifier" {
             return Ok(());
         }
-        let declaration = matches!(node.kind(), "let_declaration" | "variable_declarator");
-        let plain = declaration || matches!(node.kind(), "assignment_expression" | "assignment");
+        let declaration = matches!(
+            node.kind(),
+            "var_spec" | "short_var_declaration" | "let_declaration" | "variable_declarator"
+        );
+        let plain = match node.kind() {
+            "assignment_statement" => token(node, "="),
+            "assignment_expression" | "assignment" => true,
+            _ => declaration,
+        };
         let plus = plain && appends_to(left, right, text);
         let accumulation = scope.loop_span.filter(|_| plus || token(node, "+="));
         if !plain && accumulation.is_none() {
@@ -218,7 +232,7 @@ impl Facts {
         Ok(())
     }
 
-    fn literal(
+    pub(super) fn literal(
         &mut self,
         name: Node<'_>,
         value: Node<'_>,
@@ -349,7 +363,7 @@ fn key(node: Node<'_>) -> Option<Node<'_>> {
 fn string_value(node: Node<'_>) -> bool {
     matches!(
         node.kind(),
-        "string" | "string_literal" | "raw_string_literal"
+        "interpreted_string_literal" | "string" | "string_literal" | "raw_string_literal"
     ) || node.kind() == "template_string"
         && !items(node).any(|v| v.kind() == "template_substitution")
 }
@@ -363,6 +377,14 @@ fn appends_to(left: Node<'_>, right: Node<'_>, text: &str) -> bool {
 }
 
 fn next_assignment(node: Node<'_>) -> Option<Node<'_>> {
+    if matches!(
+        node.kind(),
+        "assignment_statement" | "short_var_declaration"
+    ) {
+        return node
+            .next_named_sibling()
+            .filter(|n| n.kind() == "assignment_statement");
+    }
     let stmt = statement(node);
     if stmt == node && node.kind() != "let_declaration" {
         return None;

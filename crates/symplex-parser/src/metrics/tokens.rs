@@ -26,7 +26,9 @@ pub(super) fn token(node: Node<'_>, source: &str) -> Result<Option<Token>, SpanE
     let kind = match node.kind() {
         "line_comment" | "block_comment" | "comment" | "html_comment" | "shebang"
         | "hash_bang_line" => Comment,
-        "identifier"
+        "package_identifier"
+        | "label_name"
+        | "identifier"
         | "type_identifier"
         | "property_identifier"
         | "private_property_identifier"
@@ -43,7 +45,13 @@ pub(super) fn token(node: Node<'_>, source: &str) -> Result<Option<Token>, SpanE
         | "crate"
         | "primitive_type"
         | "predefined_type" => Name,
-        "integer"
+        "int_literal"
+        | "imaginary_literal"
+        | "rune_literal"
+        | "interpreted_string_literal"
+        | "nil"
+        | "iota"
+        | "integer"
         | "float"
         | "none"
         | "integer_literal"

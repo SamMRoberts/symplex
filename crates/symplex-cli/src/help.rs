@@ -56,6 +56,14 @@ const OPTIONS: &[(&str, &str)] = &[
     quality.catch-all       quality.exception-control-flow
     quality.busy-wait          quality.loop-string-concat
     rust.forced-unwrap
+  Go warnings
+    go.defer-time-since=on     go.negative-channel-size=on
+    go.negative-slice-bound=on
+  Go reviews
+    go.defer-in-loop=on        go.dot-import=on
+    go.sleep-duration=on
+  Optional Go reviews
+    go.panic-call              go.print-call
   Python warnings
     python.assert-tuple=on     python.literal-identity=on
     python.raise-not-implemented=on
@@ -109,7 +117,7 @@ pub fn show(scan: bool) -> io::Result<()> {
     let mut out = io::stdout().lock();
     writeln!(
         out,
-        "{}  ·  Scan Rust, JavaScript, TypeScript, C# and Python",
+        "{}  ·  Rust, Go, JavaScript, TypeScript, C# and Python",
         style.label(Tone::Info, "Symplex")
     )?;
     writeln!(

@@ -30,6 +30,7 @@ fn policy(prepared: &Prepared, previous: &Value) -> Value {
     let settings = &prepared.settings;
     let mut value = json::policy(&settings.policy, settings);
     for (language, selected) in [
+        ("go", selected_language(&prepared.inputs, &[Language::Go])),
         (
             "csharp",
             selected_language(&prepared.inputs, &[Language::CSharp]),

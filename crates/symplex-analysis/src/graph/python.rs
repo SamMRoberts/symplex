@@ -1,20 +1,14 @@
 //! Static Python imports. Only paths supplied by the caller participate.
+use super::project::{Roots, directory};
 use super::{DependencySite, Paths, Resolution, UnresolvedReason};
-use crate::{
-    Diagnostic, DiagnosticCode, Import, ImportKind, InputCoverage, InputStatus, LogicalPath,
-    ScanInput,
-};
+use crate::{Import, ImportKind, InputCoverage, LogicalPath, ScanInput};
 use UnresolvedReason::{Ambiguous, Missing, Unsupported};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub(crate) struct Projects {
     // Keys are directory prefixes including the final slash. None marks invalid metadata.
-    roots: BTreeMap<String, Option<Vec<String>>>,
-}
-
-fn directory(path: &str) -> &str {
-    path.rfind('/').map_or("", |i| &path[..=i])
+    roots: Roots<Vec<String>>,
 }
 
 fn source_root(raw: &str) -> Option<String> {
@@ -60,39 +54,7 @@ fn read_roots(bytes: &[u8]) -> Option<Vec<String>> {
 
 impl Projects {
     pub(crate) fn project(&mut self, path: &LogicalPath, input: ScanInput<'_>) -> InputCoverage {
-        let mut record = InputCoverage {
-            path: path.clone(),
-            status: InputStatus::Complete,
-            diagnostics: vec![],
-        };
-        let key = directory(path.as_str()).to_owned();
-        let code = match input {
-            ScanInput::Source(bytes) => {
-                if let Some(roots) = read_roots(bytes) {
-                    self.roots.insert(key, Some(roots));
-                    return record;
-                }
-                DiagnosticCode::UnexpectedSyntax
-            }
-            ScanInput::Excluded => {
-                record.status = InputStatus::Excluded;
-                return record;
-            }
-            ScanInput::Unreadable => DiagnosticCode::Unreadable,
-            ScanInput::TooLarge => DiagnosticCode::TooLarge,
-        };
-        self.roots.insert(key, None);
-        record.status = InputStatus::Failed;
-        record.diagnostics.push(Diagnostic { code, span: None });
-        record
-    }
-
-    fn owner<'a>(&self, path: &'a str) -> &'a str {
-        let mut dir = directory(path);
-        while !dir.is_empty() && !self.roots.contains_key(dir) {
-            dir = directory(&dir[..dir.len() - 1]);
-        }
-        dir
+        self.roots.project(path, input, read_roots)
     }
 
     pub(super) fn references(
@@ -102,7 +64,7 @@ impl Projects {
         text: &str,
         imports: &[Import],
     ) -> Vec<(DependencySite, Resolution)> {
-        let project = self.owner(path.as_str());
+        let project = self.roots.owner(path.as_str());
         let defaults = [String::new(), "src/".to_string()];
         let roots = match self.roots.get(project) {
             None => Some(defaults.as_slice()),
@@ -220,7 +182,7 @@ impl Resolver<'_> {
                 else {
                     continue;
                 };
-                if self.projects.owner(p.as_str()) != self.project {
+                if self.projects.roots.owner(p.as_str()) != self.project {
                     continue;
                 }
                 if result.replace(p.clone()).is_some() {

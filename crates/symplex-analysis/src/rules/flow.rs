@@ -44,7 +44,16 @@ pub(super) fn instance_fields(ctx: &mut SyntaxContext<'_>) -> Result<(), SpanErr
 
 pub(super) fn public_members(ctx: &mut SyntaxContext<'_>) -> Result<(), SpanError> {
     for &(site, value) in &ctx.local.additional.public {
-        ctx.maximum(site, value, ctx.options.public_members);
+        let count = if ctx.analysis.language == crate::Language::Go {
+            ctx.analysis
+                .declarations
+                .iter()
+                .filter(|d| d.scope.is_none() && d.export.is_some())
+                .count() as u64
+        } else {
+            value
+        };
+        ctx.maximum(site, count, ctx.options.public_members);
     }
     Ok(())
 }

@@ -544,3 +544,14 @@ Extend the TypeScript and TSX paths after PY6. Keep the existing policy defaults
 | JS2 — Reuse analysis | JS1 | Parser, analysis. Compare hand-scored metrics, shared checks and duplication with TypeScript. Isolate type-specific rules. Check static ES modules, literal CommonJS requires, shadowing and ambiguous mixed-language paths. |
 | JS3 — Integrate scans | JS2 | CLI. Check discovery, exclusions and JSON tags in local and Git scans. Test strict gates, complexity-only mode and snapshot migration with and without JavaScript. |
 | JS4 — Verify contracts | JS3 | All crates, docs. Run the workspace checks, verify examples, dependency direction, links and mixed-language regressions. |
+
+## GO — Go parsing and analysis
+
+Follow [decision 020](decisions/020-Go.md). Keep inputs static and never run project code.
+
+| Task | Requires | Scope and acceptance |
+| --- | --- | --- |
+| GO1 — Parse and measure | JS4 | Parser and analysis. Check package, type, import and binding spans, functions, receivers, grouped parameters, nested literals, loops, switch and select cases, recovery and Unicode. |
+| GO2 — Resolve packages | GO1 | Analysis. Use supplied go.mod files and directory packages. Test multi-file targets, test sources, nested module isolation, missing imports, malformed metadata and stable order. |
+| GO3 — Evaluate rules | GO1 | Core, parser and analysis. Check Go warnings, reviews and opt-ins, shared rules, duplication, generated context, counterexamples and damaged bodies. |
+| GO4 — Integrate and verify | GO2, GO3 | CLI and docs. Test selection, Git revisions, gates, JSON, snapshot migration and complexity-only mode. Run workspace checks and CLI examples without Go on PATH. |

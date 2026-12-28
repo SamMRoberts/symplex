@@ -132,7 +132,7 @@ pub struct Report {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
-/// Include `.csproj` or `pyproject.toml` paths for C# or Python project resolution.
+/// Include `.csproj`, `go.mod` or `pyproject.toml` paths for C#, Go or Python project resolution.
 /// Their bytes are parsed as project metadata and never as source code.
 /// The engine accesses only supplied inputs, including for relative references.
 pub fn scan<'a>(
@@ -148,6 +148,8 @@ pub fn scan<'a>(
     for (path, input) in inputs.iter().filter(|(path, _)| metadata(path)) {
         let record = if path.as_str().ends_with(".csproj") {
             builder.csharp.project(path, *input)
+        } else if path.as_str().rsplit('/').next() == Some("go.mod") {
+            builder.go.project(path, *input)
         } else {
             builder.python.project(path, *input)
         };
@@ -172,7 +174,11 @@ pub fn scan<'a>(
 }
 
 fn metadata(path: &LogicalPath) -> bool {
-    path.as_str().ends_with(".csproj") || path.as_str().rsplit('/').next() == Some("pyproject.toml")
+    path.as_str().ends_with(".csproj")
+        || matches!(
+            path.as_str().rsplit('/').next(),
+            Some("pyproject.toml" | "go.mod")
+        )
 }
 
 impl Results {

@@ -3,6 +3,7 @@ mod conditional_state;
 mod csharp;
 mod explicit_any;
 mod flow;
+mod go;
 mod patterns;
 mod performance;
 mod placeholder;
@@ -54,6 +55,14 @@ impl Default for ClassLimits {
 /// Standard scans check syntax, length, nesting and logical operators.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RuleOptions {
+    pub go_defer_in_loop: bool,
+    pub go_defer_time_since: bool,
+    pub go_dot_import: bool,
+    pub go_negative_channel_size: bool,
+    pub go_negative_slice_bound: bool,
+    pub go_panic_call: bool,
+    pub go_print_call: bool,
+    pub go_sleep_duration: bool,
     pub python_assert_tuple: bool,
     pub python_bare_except: bool,
     pub python_call_default: bool,
@@ -117,6 +126,14 @@ impl Default for RuleOptions {
                 logical_operators: Some(3),
                 ..Limits::default()
             },
+            go_defer_in_loop: true,
+            go_defer_time_since: true,
+            go_dot_import: true,
+            go_negative_channel_size: true,
+            go_negative_slice_bound: true,
+            go_panic_call: false,
+            go_print_call: false,
+            go_sleep_duration: true,
             python_assert_tuple: true,
             python_bare_except: true,
             python_call_default: false,

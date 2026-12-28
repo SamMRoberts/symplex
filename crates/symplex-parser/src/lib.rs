@@ -43,6 +43,7 @@ pub enum Language {
     Jsx,
     CSharp,
     Python,
+    Go,
 }
 
 impl Language {
@@ -66,6 +67,7 @@ impl Language {
     pub fn from_path(path: &str) -> Option<Self> {
         match Path::new(path).extension().and_then(|s| s.to_str()) {
             Some("py" | "pyi") => Some(Self::Python),
+            Some("go") => Some(Self::Go),
             Some("cs") => Some(Self::CSharp),
             Some("rs") => Some(Self::Rust),
             Some("ts") => Some(Self::TypeScript),
@@ -79,6 +81,7 @@ impl Language {
     fn grammar(self) -> tree_sitter::Language {
         match self {
             Self::JavaScript | Self::Jsx => tree_sitter_javascript::LANGUAGE.into(),
+            Self::Go => tree_sitter_go::LANGUAGE.into(),
             Self::Python => tree_sitter_python::LANGUAGE.into(),
             Self::CSharp => tree_sitter_c_sharp::LANGUAGE.into(),
             Self::Rust => tree_sitter_rust::LANGUAGE.into(),
@@ -188,7 +191,7 @@ fn collect_metrics(
     let mut metrics = MetricFacts::default();
     let parsed = parse_with_query(path, source, IDENTIFIERS, |root, text, language| {
         facts.collect(root, text, language, local)?;
-        metrics.collect(root, text)
+        metrics.collect(root, text, language)
     })?;
     Ok((parsed, facts, metrics))
 }
@@ -253,7 +256,10 @@ fn parse_with_query(
         .ok_or_else(|| ParseError::NoTree(path.clone(), language))?;
     let root = tree.root_node();
     let invalid_span = |error| ParseError::InvalidSpan(path.clone(), language, error);
-    let diagnostics = recovery_diagnostics(root, source).map_err(invalid_span)?;
+    let mut diagnostics = recovery_diagnostics(root, source).map_err(invalid_span)?;
+    if language == Language::Go && diagnostics.is_empty() {
+        diagnostics.extend(go_file_issue(root, source).map_err(invalid_span)?);
+    }
     let identifiers = capture_identifiers(&query, root, source).map_err(invalid_span)?;
     collect(root, source, language).map_err(invalid_span)?;
     let status = if root.has_error() || !diagnostics.is_empty() {
@@ -270,6 +276,35 @@ fn parse_with_query(
             diagnostics,
         },
     })
+}
+
+// The Go grammar also accepts standalone statements for documentation snippets.
+fn go_file_issue(root: Node<'_>, text: &str) -> Result<Option<Diagnostic>, SpanError> {
+    let mut cursor = root.walk();
+    let mut nodes = root.named_children(&mut cursor).filter(|n| !n.is_extra());
+    if !nodes.next().is_some_and(|n| n.kind() == "package_clause") {
+        return Ok(Some(Diagnostic {
+            code: DiagnosticCode::MissingToken,
+            span: Some(ByteSpan::new(text, 0, 0)?),
+        }));
+    }
+    for node in nodes {
+        if !matches!(
+            node.kind(),
+            "import_declaration"
+                | "function_declaration"
+                | "method_declaration"
+                | "type_declaration"
+                | "const_declaration"
+                | "var_declaration"
+        ) {
+            return Ok(Some(Diagnostic {
+                code: DiagnosticCode::UnexpectedSyntax,
+                span: Some(checked_span(node, text)?),
+            }));
+        }
+    }
+    Ok(None)
 }
 
 fn capture_identifiers(
@@ -351,6 +386,7 @@ mod tests {
             ("empty.js", Language::JavaScript),
             ("empty.jsx", Language::Jsx),
             ("empty.py", Language::Python),
+            ("empty.go", Language::Go),
         ] {
             let path = LogicalPath::new(file).unwrap();
             let error =
