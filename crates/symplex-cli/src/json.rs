@@ -75,30 +75,30 @@ pub(crate) fn render(
 }
 
 pub(crate) fn policy(policy: &ScanPolicy, settings: &Settings) -> Value {
-    let local = policy.local;
-    let limits = local.limits;
     let overrides = policy
         .severity
         .iter()
         .map(|(rule, s)| (rule.as_str(), severity(*s)))
         .collect::<BTreeMap<_, _>>();
-    let forbidden = policy
-        .architecture
-        .forbidden
-        .iter()
-        .map(|b| json!({"from":b.from.as_str(),"to":b.to.as_str()}))
-        .collect::<Vec<_>>();
+    let rules = builtin_rules()
+        .map(|rule| {
+            let value = match rule.setting(policy) {
+                RuleSetting::Toggle(on) => Value::from(on),
+                RuleSetting::Maximum(limit) => Value::from(limit),
+                RuleSetting::Forbidden(pairs) => Value::Array(
+                    pairs
+                        .iter()
+                        .map(|b| json!({"from":b.from.as_str(),"to":b.to.as_str()}))
+                        .collect(),
+                ),
+            };
+            (rule.id().as_str(), value)
+        })
+        .collect::<BTreeMap<_, _>>();
     json!({
         "measurement_version":MEASUREMENT_VERSION,"graph_version":GRAPH_VERSION,
         "include":settings.include,"exclude":settings.exclude,"max_bytes":settings.max_bytes,
-        "rules":{
-            (RuleId::Cognitive.as_str()):limits.cognitive,(RuleId::Cyclomatic.as_str()):limits.cyclomatic,
-            (RuleId::LogicalOperators.as_str()):limits.logical_operators,(RuleId::Nesting.as_str()):limits.nesting,
-            (RuleId::Parameters.as_str()):limits.parameters,(RuleId::PhysicalLines.as_str()):limits.physical_lines,
-            (RuleId::ConditionalState.as_str()):local.conditional_state,(RuleId::ExplicitAny.as_str()):local.explicit_any,
-            (RuleId::Unwrap.as_str()):local.unwrap,(RuleId::Placeholder.as_str()):local.placeholder,
-            (ArchitectureRule::Cycle.as_str()):policy.architecture.cycles,(ArchitectureRule::ForbiddenImport.as_str()):forbidden
-        },
+        "rules":rules,
         "severity":overrides
     })
 }

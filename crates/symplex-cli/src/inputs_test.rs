@@ -164,3 +164,39 @@ fn discovery_rejects_a_link_root_with_a_trailing_separator() {
     std::os::unix::fs::symlink(outside.path(), root.path().join("link")).unwrap();
     assert!(prepare(&root.path().join("link/"), &[]).is_err());
 }
+
+#[test]
+fn every_registered_setting_round_trips_through_cli_and_json() {
+    use serde_json::json;
+    use symplex_analysis::{RuleSetting, ScanPolicy, builtin_rules};
+    let defaults = ScanPolicy::default();
+    for rule in builtin_rules() {
+        let name = rule.id().as_str();
+        let (flag, argument, expected) = match rule.setting(&defaults) {
+            RuleSetting::Toggle(true) => ("--rule", format!("{name}=off"), json!(false)),
+            RuleSetting::Toggle(false) => ("--rule", format!("{name}=on"), json!(true)),
+            RuleSetting::Maximum(_) => ("--rule", format!("{name}=23"), json!(23)),
+            RuleSetting::Forbidden(_) => {
+                ("--forbid", "ui=db".into(), json!([{"from":"ui","to":"db"}]))
+            }
+        };
+        let settings = Settings::parse(None, &[flag, &argument]).unwrap();
+        let policy = crate::json::policy(&settings.policy, &settings);
+        assert_eq!(policy["rules"][name], expected);
+        assert_eq!(
+            policy["rules"].as_object().unwrap().len(),
+            builtin_rules().count()
+        );
+        let severity = Settings::parse(None, &["--severity", &format!("{name}=info")]).unwrap();
+        assert_eq!(severity.policy.severity[&rule.id()], Severity::Info);
+        assert_eq!(rule.setting(&severity.policy), rule.setting(&defaults));
+    }
+    assert!(Settings::parse(None, &["--rule", "architecture.forbidden-import=on"]).is_err());
+    assert!(
+        Settings::parse(
+            None,
+            &["--complexity-only", "--rule", "rust.unwrap=invalid"]
+        )
+        .is_err()
+    );
+}

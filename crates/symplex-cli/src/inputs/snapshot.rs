@@ -1,10 +1,12 @@
 //! Reviewed snapshots are bounded, source-free and independent of output format.
-use super::{Directory, Kind, Prepared, Settings, config::RULES, read};
+use super::{Directory, Kind, Prepared, Settings, read};
 use crate::json;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::io;
-use symplex_analysis::{Baseline, BaselineFinding, LogicalPath, REPORT_VERSION, Report, Severity};
+use symplex_analysis::{
+    Baseline, BaselineFinding, LogicalPath, REPORT_VERSION, Report, Severity, builtin_rule,
+};
 
 const VERSION: u32 = 1;
 const MAX_SIZE: u64 = 16 * 1024 * 1024;
@@ -135,10 +137,9 @@ fn encode(f: &BaselineFinding) -> Value {
 
 fn decode(value: &Value, rules: &Value) -> Result<BaselineFinding, &'static str> {
     let path = LogicalPath::new(value["path"].as_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
-    let rule = RULES
-        .into_iter()
-        .find(|r| value["rule"] == r.as_str())
-        .ok_or(INVALID)?;
+    let rule = builtin_rule(value["rule"].as_str().ok_or(INVALID)?)
+        .ok_or(INVALID)?
+        .id();
     let severity = match value["severity"].as_str() {
         Some("info") => Severity::Info,
         Some("warning") => Severity::Warning,

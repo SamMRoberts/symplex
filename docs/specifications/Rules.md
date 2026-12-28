@@ -1,6 +1,8 @@
 # Built-in rule design
 
-**Implemented for E1–E5.** [`symplex_analysis::check`](../../crates/symplex-analysis/src/rules.rs) takes one logical path, its bytes and a borrowed `RuleOptions`. It returns the [measured analysis](Metrics.md), findings and rule diagnostics for the same revision. The four syntax checks default to enabled. Each of the six numeric limits defaults to disabled. Scanner limits are independent of the project's [engineering guidelines](../Engineering-Standards.md).
+**Implemented for E1–E5, F3 and RF1–RF8.** See [Adding a built-in rule](#adding-a-built-in-rule) for the contributor workflow.
+
+[`symplex_analysis::check`](../../crates/symplex-analysis/src/rules.rs) takes one logical path, its bytes and a borrowed `RuleOptions`. It returns the [measured analysis](Metrics.md), findings and rule diagnostics for the same revision. The four syntax checks default to enabled. Each of the six numeric limits defaults to disabled. Scanner limits are independent of the project's [engineering guidelines](../Engineering-Standards.md).
 
 For example, set `options.limits.parameters = Some(0)` on `RuleOptions::default()`. Checking `fn read(x: X) { x.unwrap(); }` then yields a parameter warning for the function (1 above a maximum of 0) and an informational review of `x.unwrap()`. Setting `options.unwrap = false` leaves only the parameter warning. The [library example](../../crates/symplex-analysis/src/rules.rs) runs as a doctest.
 
@@ -52,3 +54,42 @@ React checks use named imports, aliases, and default or namespace members. A con
 For example, forbidding `ui` → `db` catches `ui/card.tsx` → `db/store.ts`. The reverse direction and `ui2` → `db` remain permitted. Each `ArchitectureFinding` names one rule and one edge, including all contributing sites. Its primary location and owner come from the first site. Repeated imports and overlapping boundaries do not multiply findings for the same rule and edge. Results sort by importer, first span, rule ID and target. See the [policy fixtures](../../crates/symplex-analysis/tests/architecture.rs). Set [CLI or repository options](Reporting.md#inputs-and-policy) to enable checks and override severity. See [quality gates](Quality-Gates.md) for blocking behavior.
 
 Additional rules require stable IDs, documented prerequisites, risk, false positives, remediation and fixtures for each supported dialect.
+
+## Adding a built-in rule
+
+Start with the [registry](../../crates/symplex-analysis/src/rules/registry.rs). Its three tables form one catalog. Each entry implements the shared `Rule` interface through its descriptor type. Use `builtin_rules()` to enumerate all entries and `builtin_rule("rust.unwrap")` for exact lookup. The default setting comes from `ScanPolicy::default()`. Severity overrides do not enable checks.
+
+### Worked example · rust.unwrap
+
+1. **Test the behavior.** In [local rule tests](../../crates/symplex-analysis/tests/local_rules.rs), check a real call, a near miss such as `x.unwrap_or(1)`, a test function, damaged syntax beside a valid call, and a disabled check. Assert the exact primary span, receiver, owner and review confidence. Run the test and inspect the failure.
+2. **Define the identity and setting.** Give the rule a stable [RuleId and external spelling](../../crates/symplex-core/src/findings.rs). Add its switch and default to [RuleOptions](../../crates/symplex-analysis/src/rules.rs). Keep existing IDs stable across moves and message edits.
+3. **Write the check.** Declare its module in `rules.rs`. The [unwrap module](../../crates/symplex-analysis/src/rules/unwrap.rs) reads zero-argument method facts, excludes test contexts and checks the name against the current source revision. It calls `ctx.record` with the call span, owner and `Evidence::Method`. The engine supplies the path, metadata and ordering.
+4. **Register once.** Add the entry to `SYNTAX`. The option selector names the same field for reading and editing. The CLI discovers the ID, toggle, severity override and JSON setting through the catalog.
+
+```rust
+SyntaxRule {
+    id: RuleId::Unwrap,
+    check: super::unwrap::check,
+    option: |o| &mut o.unwrap,
+    metadata: RuleMetadata {
+        severity: Severity::Info,
+        confidence: Confidence::Review,
+        message: "Review this .unwrap() call. The receiver type is unknown. Handle a possible failure explicitly.",
+    },
+}
+```
+
+For example, a future check for `.unwrap_err()` could reuse these method facts and receiver evidence. Give it its own ID, option, module, message, tests and registration. A check that needs argument details would first require new facts and fixtures in `symplex-parser`. Keep Tree-sitter handles there.
+
+### Metric and graph checks
+
+- **Metric** — Add an optional inclusive maximum to `Limits` and a `MetricRule` entry to `METRICS`. Follow `quality.parameters` to select a callable measurement and its limit. The shared loop handles disabled limits, strictly greater values and measured evidence. Test below, equal, above, zero and unavailable cases using [hand-counted values](../../crates/symplex-analysis/tests/limits.rs).
+- **Architecture** — Add the identity, policy field and check in [architecture.rs](../../crates/symplex-analysis/src/graph/architecture.rs). Register a `GraphRule` in `GRAPH` with its check, read and edit functions, and message. Follow `architecture.cycle` for a toggle or `architecture.forbidden-import` for path pairs. Skip disabled work and emit each confirmed matching edge once. Test [ambiguous imports, repeated sites and ordering](../../crates/symplex-analysis/tests/architecture.rs).
+
+### Compatibility and verification
+
+Update the expected IDs in the [registry tests](../../crates/symplex-analysis/tests/registry.rs) and document dialects, defaults, prerequisites, false positives, risk and remediation here. Run the relevant category tests and the [workspace checks](../Testing-Strategy.md). Exercise both library and CLI behavior, including disabled settings, override precedence and complexity-only scans.
+
+Review public enum and struct changes for downstream callers. New evidence needs a [fingerprint decision](../../crates/symplex-analysis/src/identity.rs) and [JSON representation](../../crates/symplex-cli/src/json.rs). A new setting kind needs matching typed access, validation, rendering and snapshot checks. Existing setting kinds need no additional CLI rule list.
+
+The [snapshot contract](Quality-Gates.md) compares the full effective policy. Even a disabled new ID can change the serialized keys. Test compatibility explicitly and document any required migration before shipping a new rule. Keep the original [compatibility fixture](../../crates/symplex-cli/tests/fixtures/pre_registry.json) intact.

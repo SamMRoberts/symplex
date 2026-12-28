@@ -1,7 +1,13 @@
+mod conditional_state;
+mod explicit_any;
+mod placeholder;
+pub(crate) mod registry;
+mod unwrap;
+
 use crate::{
-    Analysis, ByteSpan, Call, CallableMetrics, Confidence, Direction, Evidence, Finding,
-    HookEvidence, LogicalPath, MeasuredAnalysis, ParseError, RuleId, Severity, SourceLocation,
-    SpanError, Target, measure_input,
+    Analysis, ByteSpan, CallableMetrics, Direction, Evidence, Finding, LogicalPath,
+    MeasuredAnalysis, ParseError, Rule, RuleId, RuleMetadata, SourceLocation, SpanError,
+    measure_input,
 };
 use symplex_parser::{LocalFacts, MetricFacts, ParsedInput, SyntaxFacts};
 
@@ -45,12 +51,16 @@ impl Default for RuleOptions {
 }
 
 impl RuleOptions {
+    fn enabled_syntax(&self) -> impl Iterator<Item = &'static registry::SyntaxRule> {
+        registry::SYNTAX.iter().filter(|rule| rule.enabled(*self))
+    }
+
     pub(crate) fn extract(
         &self,
         path: LogicalPath,
         source: &[u8],
     ) -> Result<(ParsedInput, SyntaxFacts, MetricFacts, LocalFacts), ParseError> {
-        if self.unwrap || self.explicit_any || self.conditional_state || self.placeholder {
+        if self.enabled_syntax().next().is_some() {
             return symplex_parser::extract_for_checks(path, source);
         }
         let (parsed, facts, metrics) = symplex_parser::extract_with_metrics(path, source)?;
@@ -109,254 +119,105 @@ pub(crate) fn evaluate(
     options: &RuleOptions,
 ) -> Result<CheckedAnalysis, ParseError> {
     let mut reports = Reports {
-        path: &measured.analysis.coverage.path,
         findings: Vec::new(),
+        diagnostics: Vec::new(),
     };
     for callable in &measured.metrics.callables {
-        reports.thresholds(callable, options.limits);
+        reports.thresholds(&measured.analysis.coverage.path, callable, options.limits);
     }
     let analysis = &measured.analysis;
-    let rule_diagnostics = match text {
-        Some(text) => reports
-            .syntax(analysis, local, text, options)
-            .map_err(|e| {
-                ParseError::InvalidSpan(analysis.coverage.path.clone(), analysis.language, e)
-            })?,
-        None => Vec::new(),
-    };
+    if let Some(text) = text {
+        for rule in options.enabled_syntax() {
+            let mut context = SyntaxContext {
+                analysis,
+                local,
+                text,
+                rule,
+                reports: &mut reports,
+            };
+            (rule.check)(&mut context).map_err(|error| {
+                ParseError::InvalidSpan(analysis.coverage.path.clone(), analysis.language, error)
+            })?;
+        }
+    }
     let mut findings = reports.findings;
     findings.sort_by_key(|f| (f.primary.span, f.rule.as_str()));
     Ok(CheckedAnalysis {
         measured,
         findings,
-        rule_diagnostics,
+        rule_diagnostics: reports.diagnostics,
     })
 }
 
-struct Reports<'a> {
-    path: &'a LogicalPath,
+struct Reports {
+    diagnostics: Vec<RuleDiagnostic>,
     findings: Vec<Finding>,
 }
 
-impl Reports<'_> {
-    fn record(
-        &mut self,
-        rule: RuleId,
-        span: ByteSpan,
-        owner: Option<ByteSpan>,
-        evidence: Evidence,
-    ) {
-        let (severity, confidence) = match rule {
-            RuleId::Unwrap => (Severity::Info, Confidence::Review),
-            RuleId::Placeholder => (Severity::Warning, Confidence::Review),
-            _ => (Severity::Warning, Confidence::High),
-        };
-        self.findings.push(Finding {
-            rule,
-            primary: SourceLocation {
-                path: self.path.clone(),
+struct SyntaxContext<'a> {
+    analysis: &'a Analysis,
+    local: &'a LocalFacts,
+    text: &'a str,
+    rule: &'a registry::SyntaxRule,
+    reports: &'a mut Reports,
+}
+
+impl SyntaxContext<'_> {
+    fn record(&mut self, span: ByteSpan, owner: Option<ByteSpan>, evidence: Evidence) {
+        self.reports.findings.push(self.rule.metadata.local(
+            self.rule.id,
+            SourceLocation {
+                path: self.analysis.coverage.path.clone(),
                 span,
             },
             owner,
-            severity,
-            confidence,
             evidence,
-            message: message(rule),
-        });
+        ));
     }
+}
 
-    fn syntax(
-        &mut self,
-        analysis: &Analysis,
-        local: &LocalFacts,
-        text: &str,
-        options: &RuleOptions,
-    ) -> Result<Vec<RuleDiagnostic>, SpanError> {
-        if options.unwrap {
-            self.unwrap_calls(&analysis.calls, local, text)?;
+impl RuleMetadata {
+    fn local(
+        self,
+        rule: RuleId,
+        primary: SourceLocation,
+        owner: Option<ByteSpan>,
+        evidence: Evidence,
+    ) -> Finding {
+        Finding {
+            rule,
+            primary,
+            owner,
+            evidence,
+            severity: self.severity,
+            confidence: self.confidence,
+            message: self.message,
         }
-        if options.placeholder {
-            self.placeholders(local, text)?;
-        }
-        if options.explicit_any {
-            self.explicit_any(local, text)?;
-        }
-        if options.conditional_state {
-            return self.conditional_state(analysis, text);
-        }
-        Ok(Vec::new())
     }
+}
 
-    fn explicit_any(&mut self, local: &LocalFacts, text: &str) -> Result<(), SpanError> {
-        for ty in &local.annotated_types {
-            if ty.span.slice(text)? == "any" {
-                self.record(
-                    RuleId::ExplicitAny,
-                    ty.span,
-                    ty.owner,
-                    Evidence::Annotation {
-                        span: ty.annotation,
+impl Reports {
+    fn thresholds(&mut self, path: &LogicalPath, callable: &CallableMetrics, limits: Limits) {
+        for rule in registry::METRICS {
+            let Some(limit) = rule.maximum(limits) else {
+                continue;
+            };
+            let value = (rule.measure)(callable);
+            if value > limit {
+                self.findings.push(rule.metadata().local(
+                    rule.id,
+                    SourceLocation {
+                        path: path.clone(),
+                        span: callable.span,
                     },
-                );
-            }
-        }
-        Ok(())
-    }
-
-    fn conditional_state(
-        &mut self,
-        analysis: &Analysis,
-        text: &str,
-    ) -> Result<Vec<RuleDiagnostic>, SpanError> {
-        let mut diagnostics = Vec::new();
-        let mut declaration_at = crate::bindings::enclosing(&analysis.declarations);
-        for call in &analysis.calls {
-            let Some(branch) = call.branch else { continue };
-            match call.hook {
-                Some(HookEvidence::ReactImport { binding, hook })
-                    if hook.slice(text)? == "useState" =>
-                {
-                    self.record(
-                        RuleId::ConditionalState,
-                        call.span,
-                        call.callee
-                            .caller
-                            .or_else(|| declaration_at(call.span.start())),
-                        Evidence::Hook {
-                            binding,
-                            hook,
-                            branch,
-                        },
-                    );
-                }
-                Some(HookEvidence::Tentative)
-                    if call.callee.name.slice(text)? == "useState"
-                        && !has_binding(call, analysis) =>
-                {
-                    diagnostics.push(RuleDiagnostic::UnresolvedStateBinding { call: call.span });
-                }
-                _ => {}
-            }
-        }
-        Ok(diagnostics)
-    }
-
-    fn placeholders(&mut self, local: &LocalFacts, text: &str) -> Result<(), SpanError> {
-        for body in &local.macro_bodies {
-            let written = body.name.slice(text)?;
-            let path = written.strip_prefix("::").unwrap_or(written);
-            let name = path
-                .strip_prefix("std::")
-                .or_else(|| path.strip_prefix("core::"))
-                .unwrap_or(path);
-            if !body.in_test && matches!(name, "todo" | "unimplemented") {
-                self.record(
-                    RuleId::Placeholder,
-                    body.span,
-                    Some(body.owner),
-                    Evidence::Placeholder { name: body.name },
-                );
-            }
-        }
-        Ok(())
-    }
-
-    fn unwrap_calls(
-        &mut self,
-        calls: &[Call],
-        local: &LocalFacts,
-        text: &str,
-    ) -> Result<(), SpanError> {
-        for method in &local.empty_methods {
-            let call = &calls[method.call_index];
-            if !method.in_test
-                && call.callee.name.slice(text)? == "unwrap"
-                && let Some(receiver) = call.callee.receiver
-            {
-                self.record(
-                    RuleId::Unwrap,
-                    call.span,
-                    method.owner,
-                    Evidence::Method { receiver },
-                );
-            }
-        }
-        Ok(())
-    }
-
-    fn thresholds(&mut self, c: &CallableMetrics, limits: Limits) {
-        use RuleId::*;
-        for (rule, value, limit) in [
-            (Cognitive, c.cognitive, limits.cognitive),
-            (Cyclomatic, c.cyclomatic as u64, limits.cyclomatic),
-            (
-                LogicalOperators,
-                c.max_logical_operators as u64,
-                limits.logical_operators,
-            ),
-            (Nesting, c.max_nesting as u64, limits.nesting),
-            (Parameters, c.parameters as u64, limits.parameters),
-            (
-                PhysicalLines,
-                c.physical_lines as u64,
-                limits.physical_lines,
-            ),
-        ] {
-            if let Some(limit) = limit
-                && value > limit
-            {
-                self.record(
-                    rule,
-                    c.span,
-                    Some(c.span),
+                    Some(callable.span),
                     Evidence::Measured {
                         value,
                         limit,
                         direction: Direction::Maximum,
                     },
-                );
+                ));
             }
-        }
-    }
-}
-
-// For a member the callee target describes method candidates. Check the
-// receiver's lexical binding instead, so a shadowing parameter stays clear.
-fn has_binding(call: &Call, analysis: &Analysis) -> bool {
-    let Some(receiver) = call.callee.receiver else {
-        return matches!(call.callee.target, Target::Binding(_));
-    };
-    let references = &analysis.references;
-    references
-        .binary_search_by_key(&receiver, |r| r.name)
-        .is_ok_and(|i| matches!(references[i].target, Target::Binding(_)))
-}
-
-fn message(rule: RuleId) -> &'static str {
-    match rule {
-        RuleId::Cognitive => "Cognitive complexity exceeds the limit. Simplify nested decisions.",
-        RuleId::Cyclomatic => {
-            "Cyclomatic complexity exceeds the limit. Separate independent decision paths."
-        }
-        RuleId::LogicalOperators => {
-            "A condition exceeds the logical operator limit. Extract named predicates."
-        }
-        RuleId::Nesting => "Control flow exceeds the nesting limit. Consider guard clauses.",
-        RuleId::Parameters => "The parameter count exceeds the limit. Group related inputs.",
-        RuleId::PhysicalLines => {
-            "The callable exceeds the physical line limit. Extract a cohesive operation."
-        }
-        RuleId::Unwrap => {
-            "Review this .unwrap() call. The receiver type is unknown. Handle a possible failure explicitly."
-        }
-        RuleId::ExplicitAny => {
-            "Explicit any weakens type checking. Use a precise type or narrow unknown."
-        }
-        RuleId::ConditionalState => {
-            "React useState is in a conditional region. Move it to the top level of the component or hook."
-        }
-        RuleId::Placeholder => {
-            "Review this placeholder body. Implement the missing behavior or remove the unused function."
         }
     }
 }

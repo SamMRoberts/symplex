@@ -1,6 +1,6 @@
 # Symplex development plan
 
-**Current status.** Milestones A through H (A1–H4) and CLI1–CLI5 are implemented. [Scans](specifications/Reporting.md) and [quality gates](specifications/Quality-Gates.md) are available through the analysis library and CLI. The CLI supports Git revisions, reviewed snapshots, text and versioned JSON output.
+**Current status.** Milestones A through H (A1–H4), CLI1–CLI5 and RF1–RF8 are implemented. [Scans](specifications/Reporting.md) and [quality gates](specifications/Quality-Gates.md) are available through the analysis library and CLI. The CLI supports Git revisions, reviewed snapshots, text and versioned JSON output.
 
 ## Assign one task
 
@@ -21,6 +21,7 @@ Start with the specified failing test. Run the task's package command and confir
 - [G — Library, CLI, and agent interfaces](#g-library-cli-and-agent-interfaces)
 - [H — Baselines and quality gates](#h-baselines-and-quality-gates)
 - [CLI — Terminal reports and help](#cli-terminal-reports-and-help)
+- [RF — Built-in rule framework](#rf-built-in-rule-framework)
 
 ## A Shared contracts
 
@@ -353,3 +354,20 @@ Start with the specified failing test. Run the task's package command and confir
 | CLI3 — File groups | CLI2 | Compare ordered findings with the library and JSON. Every finding appears once and only blockers carry a marker. |
 | CLI4 — Help and errors | CLI1, CLI2 | Exercise both help forms before discovery. Invalid commands retain exit 2 and give a correction. |
 | CLI5 — Verification and documentation | CLI1–CLI4 | Review long and narrow reports, escaped paths, JSON stability, examples and migration guidance. |
+
+## RF Built-in rule framework
+
+See [Adding a built-in rule](specifications/Rules.md#adding-a-built-in-rule) and [decision 014](decisions/014-Built-in-Rule-Registry.md). RF1–RF3 establish the contract, RF4–RF6 migrate the remaining categories and RF7–RF8 integrate the CLI and contributor guide. Run the [workspace checks](Testing-Strategy.md) after each task.
+
+| Task | Requires | Crates | Test first and accept when |
+| --- | --- | --- | --- |
+| RF1 — Compatibility baseline | E1–E5, F3, G1–G4, H1–H4 | analysis, CLI | Capture a reviewed snapshot covering all 12 rules. Identical policy reproduces it byte for byte. A changed policy fails comparison. |
+| RF2 — Shared registry | RF1 | analysis | Check exact IDs, uniqueness, metadata and typed settings. Each edit affects only the chosen rule. |
+| RF3 — Rust unwrap | RF2 | analysis | Compare both entry points on valid and recovered input. Each eligible call produces one review finding. |
+| RF4 — Other syntax checks | RF3 | analysis | Enable each check separately. Disabling all syntax checks skips local facts and retains measurements and graph inputs. |
+| RF5 — Metric limits | RF3 | analysis | Compare hand-counted scores at each boundary. Only enabled maxima exceeded by reliable values produce findings. |
+| RF6 — Graph checks | RF3 | analysis | Compare direct and repository checks. Each confirmed matching edge appears once per rule with all sites. |
+| RF7 — CLI integration | RF4–RF6 | analysis, CLI | Round-trip every setting. Validate overrides, complexity-only scans, snapshots, Git comparisons and exits. |
+| RF8 — Contributor workflow | RF7 | analysis, CLI | Exercise a temporary syntax rule through the CLI without changing its rule lists. Keep the shipped set unchanged. |
+
+Run `cargo test --locked -p symplex-analysis --test registry` for catalog coverage and `cargo test --locked -p symplex-analysis -p symplex-cli` for all category, reporting and baseline tests.

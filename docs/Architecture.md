@@ -57,5 +57,6 @@ For example, a TSX component calls an imported `useState` inside an `if`. The pa
 - [011 — Finding identity and baseline operations](decisions/011-Quality-Gates.md)
 - [012 — Terminal reports and help](decisions/012-Terminal-Reports.md)
 - [013 — Complexity-only scans](decisions/013-Complexity-Only.md)
+- [014 — Built-in rule registry](decisions/014-Built-in-Rule-Registry.md)
 
 When a decision changes, link the superseding record from the earlier one and update the affected tasks and specifications.

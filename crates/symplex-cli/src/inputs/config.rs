@@ -3,8 +3,8 @@ use serde_core::de::{Deserializer, MapAccess, Visitor};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use symplex_analysis::{
-    ArchitectureRule, ForbiddenImport, GateMode, Limits, LogicalPath, RuleId, RuleOptions,
-    ScanPolicy, ScanRule, Severity,
+    ForbiddenImport, GateMode, LogicalPath, RuleId, RuleSettingMut, ScanPolicy, ScanRule, Severity,
+    builtin_rule, builtin_rules,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -143,24 +143,20 @@ impl Settings {
 }
 
 fn retain_complexity(policy: &mut ScanPolicy) {
-    policy.local = RuleOptions {
-        limits: Limits {
-            cyclomatic: policy.local.limits.cyclomatic,
-            cognitive: policy.local.limits.cognitive,
-            ..Limits::default()
-        },
-        unwrap: false,
-        explicit_any: false,
-        conditional_state: false,
-        placeholder: false,
-    };
-    policy.architecture = Default::default();
-    policy.severity.retain(|rule, _| {
+    let selected = |rule| {
         matches!(
             rule,
             ScanRule::Local(RuleId::Cyclomatic | RuleId::Cognitive)
         )
-    });
+    };
+    for rule in builtin_rules().filter(|r| !selected(r.id())) {
+        match rule.setting_mut(policy) {
+            RuleSettingMut::Toggle(on) => *on = false,
+            RuleSettingMut::Maximum(max) => *max = None,
+            RuleSettingMut::Forbidden(pairs) => pairs.clear(),
+        }
+    }
+    policy.severity.retain(|id, _| selected(*id));
 }
 
 fn patterns(key: &str, values: &[String]) -> Result<GlobSet, String> {
@@ -189,36 +185,14 @@ fn boundary(pair: &str) -> Result<ForbiddenImport, String> {
     })
 }
 
-pub(crate) const RULES: [ScanRule; 12] = {
-    use RuleId::*;
-    use ScanRule::{Architecture, Local};
-    [
-        Local(Cognitive),
-        Local(Cyclomatic),
-        Local(LogicalOperators),
-        Local(Nesting),
-        Local(Parameters),
-        Local(PhysicalLines),
-        Local(ConditionalState),
-        Local(Placeholder),
-        Local(Unwrap),
-        Local(ExplicitAny),
-        Architecture(ArchitectureRule::Cycle),
-        Architecture(ArchitectureRule::ForbiddenImport),
-    ]
-};
-
 fn apply_rules(policy: &mut ScanPolicy, key: &str, values: Vec<String>) -> Result<(), String> {
     let mut seen = BTreeSet::new();
     for value in &values {
         let (name, setting) = value
             .split_once('=')
             .ok_or_else(|| format!("{key} expects ID=VALUE"))?;
-        let rule = RULES
-            .into_iter()
-            .find(|r| r.as_str() == name)
-            .ok_or_else(|| format!("{key}: unknown rule {name:?}"))?;
-        if !seen.insert(rule) {
+        let rule = builtin_rule(name).ok_or_else(|| format!("{key}: unknown rule {name:?}"))?;
+        if !seen.insert(rule.id()) {
             return Err(format!("{key}: conflicting settings for {name}"));
         }
         if key == "severity" {
@@ -227,47 +201,33 @@ fn apply_rules(policy: &mut ScanPolicy, key: &str, values: Vec<String>) -> Resul
                 "warning" => Severity::Warning,
                 _ => return Err(format!("severity for {name} expects info or warning")),
             };
-            policy.severity.insert(rule, severity);
+            policy.severity.insert(rule.id(), severity);
         } else {
-            set_rule(policy, rule, setting)?;
+            set_rule(rule.setting_mut(policy), name, setting)?;
         }
     }
     Ok(())
 }
 
-fn set_rule(policy: &mut ScanPolicy, rule: ScanRule, value: &str) -> Result<(), String> {
-    use RuleId::*;
-    use ScanRule::{Architecture, Local};
-    let toggle = || match value {
-        "on" => Ok(true),
-        "off" => Ok(false),
-        _ => Err(format!("{} expects on or off", rule.as_str())),
-    };
-    let limit = || match value {
-        "off" => Ok(None),
-        _ => value.parse::<u64>().map(Some).map_err(|_| {
-            format!(
-                "{} expects an unsigned integer maximum or off",
-                rule.as_str()
-            )
-        }),
-    };
-    let local = &mut policy.local;
-    match rule {
-        Local(Cognitive) => local.limits.cognitive = limit()?,
-        Local(Cyclomatic) => local.limits.cyclomatic = limit()?,
-        Local(LogicalOperators) => local.limits.logical_operators = limit()?,
-        Local(Nesting) => local.limits.nesting = limit()?,
-        Local(Parameters) => local.limits.parameters = limit()?,
-        Local(PhysicalLines) => local.limits.physical_lines = limit()?,
-        Local(ConditionalState) => local.conditional_state = toggle()?,
-        Local(Placeholder) => local.placeholder = toggle()?,
-        Local(Unwrap) => local.unwrap = toggle()?,
-        Local(ExplicitAny) => local.explicit_any = toggle()?,
-        Architecture(ArchitectureRule::Cycle) => policy.architecture.cycles = toggle()?,
-        Architecture(ArchitectureRule::ForbiddenImport) => {
-            return Err("architecture.forbidden-import uses forbid pairs".into());
+fn set_rule(setting: RuleSettingMut<'_>, name: &str, value: &str) -> Result<(), String> {
+    match setting {
+        RuleSettingMut::Toggle(enabled) => {
+            *enabled = match value {
+                "on" => true,
+                "off" => false,
+                _ => return Err(format!("{name} expects on or off")),
+            }
         }
+        RuleSettingMut::Maximum(limit) => {
+            *limit =
+                match value {
+                    "off" => None,
+                    _ => Some(value.parse().map_err(|_| {
+                        format!("{name} expects an unsigned integer maximum or off")
+                    })?),
+                }
+        }
+        RuleSettingMut::Forbidden(_) => return Err(format!("{name} uses forbid pairs")),
     }
     Ok(())
 }

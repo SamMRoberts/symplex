@@ -36,6 +36,9 @@ pub use metrics::{
     Unavailable,
 };
 pub use report::*;
+pub use rules::registry::{
+    Rule, RuleCategory, RuleMetadata, RuleSetting, RuleSettingMut, builtin_rule, builtin_rules,
+};
 pub use rules::{CheckedAnalysis, Limits, RuleDiagnostic, RuleOptions, check};
 pub use symplex_core::*;
 pub use symplex_parser::{Language, ParseError};

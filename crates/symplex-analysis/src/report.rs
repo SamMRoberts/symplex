@@ -210,15 +210,12 @@ impl Results {
 }
 
 fn apply_policy(graph: &DependencyGraph, policy: &ScanPolicy, findings: &mut Vec<ScanFinding>) {
-    let architecture = &policy.architecture;
-    if architecture.cycles || !architecture.forbidden.is_empty() {
-        findings.extend(
-            graph
-                .check_architecture(architecture)
-                .into_iter()
-                .map(ScanFinding::from),
-        );
-    }
+    findings.extend(
+        graph
+            .check_architecture(&policy.architecture)
+            .into_iter()
+            .map(ScanFinding::from),
+    );
     for f in findings.iter_mut() {
         if let Some(&severity) = policy.severity.get(&f.rule) {
             f.severity = severity;

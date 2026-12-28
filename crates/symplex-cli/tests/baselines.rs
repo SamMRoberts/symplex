@@ -574,3 +574,50 @@ fn text_keeps_the_revision_for_comparisons_and_snapshot_writes() {
         }
     }
 }
+
+// Captured before the registry migration. Keep the original checksum and fingerprints.
+#[test]
+fn all_builtin_rules_remain_compatible_with_pre_registry_snapshot() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let original = include_bytes!("fixtures/pre_registry.json");
+    fs::write(dir.join("review.json"), original).unwrap();
+    fs::write(
+        dir.join("a.rs"),
+        "fn f(x: X, y: Y) {\n if x && y { x.unwrap(); }\n}\nfn stub() { todo!() }",
+    )
+    .unwrap();
+    fs::write(dir.join("b.ts"), "import './c'; let x: any;").unwrap();
+    fs::write(
+        dir.join("c.tsx"),
+        "import './b'; import { useState } from 'react'; \
+         function View() { if (x) useState(); return <div/> }",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("symplex.json"),
+        json!({
+            "rules":["quality.cognitive=1","quality.cyclomatic=2","quality.nesting=0",
+                "quality.logical-operators=0","quality.parameters=1","quality.physical-lines=2",
+                "architecture.cycle=on"],
+            "forbid":["b.ts=c.tsx"]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let report = document(run(dir, &READ), 0);
+    assert_eq!(report["comparison"], "complete");
+    assert_eq!(report["changes"]["added"], json!([]));
+    assert_eq!(report["changes"]["removed"], json!([]));
+    assert_eq!(report["summary"]["findings"], 14);
+    let stale = document(
+        run(
+            dir,
+            &["--rule", "rust.unwrap=off", "--baseline", "review.json"],
+        ),
+        3,
+    );
+    assert_eq!(stale["comparison_error"], "incompatible_snapshot");
+    document(run(dir, &WRITE), 0);
+    assert_eq!(fs::read(dir.join("review.json")).unwrap(), original);
+}

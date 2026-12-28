@@ -1,5 +1,8 @@
 use super::{DependencyEdge, DependencyGraph};
-use crate::{ByteSpan, Confidence, LogicalPath, Severity, SourceLocation};
+use crate::{
+    ByteSpan, Confidence, LogicalPath, Rule, Severity, SourceLocation,
+    rules::registry::{GRAPH, GraphRule},
+};
 
 /// Forbid direct imports from one file or directory tree to another.
 /// Match case-sensitive whole path components.
@@ -52,14 +55,20 @@ impl DependencyGraph {
     /// Results are ordered by source path, first span, rule ID and target.
     pub fn check_architecture(&self, policy: &ArchitecturePolicy) -> Vec<ArchitectureFinding> {
         let mut findings = Vec::new();
-        let mut groups = std::collections::BTreeMap::new();
-        if policy.cycles {
-            for (id, group) in self.metrics.cycles.iter().enumerate() {
-                // A self-loop can also belong to a larger component.
-                if group.len() > 1 {
-                    groups.extend(group.iter().map(|path| (path, id)));
-                }
-            }
+        for rule in GRAPH {
+            (rule.check)(self, policy, &mut |edge| findings.push(finding(rule, edge)));
+        }
+        findings.sort_unstable_by(|a, b| key(a).cmp(&key(b)));
+        findings
+    }
+
+    pub(crate) fn check_forbidden(
+        &self,
+        policy: &ArchitecturePolicy,
+        emit: &mut dyn FnMut(&DependencyEdge),
+    ) {
+        if policy.forbidden.is_empty() {
+            return;
         }
         for edge in &self.edges {
             if policy
@@ -67,20 +76,41 @@ impl DependencyGraph {
                 .iter()
                 .any(|boundary| boundary.matches(edge))
             {
-                findings.push(finding(ArchitectureRule::ForbiddenImport, edge));
-            }
-            if policy.cycles
-                && (edge.from == edge.to
-                    || groups
-                        .get(&edge.from)
-                        .is_some_and(|id| groups.get(&edge.to) == Some(id)))
-            {
-                findings.push(finding(ArchitectureRule::Cycle, edge));
+                emit(edge);
             }
         }
-        findings.sort_unstable_by(|a, b| key(a).cmp(&key(b)));
-        findings
     }
+
+    pub(crate) fn check_cycles(
+        &self,
+        policy: &ArchitecturePolicy,
+        emit: &mut dyn FnMut(&DependencyEdge),
+    ) {
+        if !policy.cycles {
+            return;
+        }
+        let groups = cycle_groups(self);
+        for edge in &self.edges {
+            if edge.from == edge.to
+                || groups
+                    .get(&edge.from)
+                    .is_some_and(|id| groups.get(&edge.to) == Some(id))
+            {
+                emit(edge);
+            }
+        }
+    }
+}
+
+fn cycle_groups(graph: &DependencyGraph) -> std::collections::BTreeMap<&LogicalPath, usize> {
+    let mut groups = std::collections::BTreeMap::new();
+    for (id, group) in graph.metrics.cycles.iter().enumerate() {
+        // A self-loop can also belong to a larger component.
+        if group.len() > 1 {
+            groups.extend(group.iter().map(|path| (path, id)));
+        }
+    }
+    groups
 }
 
 impl ForbiddenImport {
@@ -99,26 +129,19 @@ fn within(path: &LogicalPath, prefix: &LogicalPath) -> bool {
         .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('/'))
 }
 
-fn finding(rule: ArchitectureRule, edge: &DependencyEdge) -> ArchitectureFinding {
+fn finding(rule: &GraphRule, edge: &DependencyEdge) -> ArchitectureFinding {
     let first = edge.sites[0];
-    let message = match rule {
-        ArchitectureRule::ForbiddenImport => {
-            "This import crosses a forbidden boundary. Move the dependency behind an allowed interface."
-        }
-        ArchitectureRule::Cycle => {
-            "This import participates in a dependency cycle. Remove the edge or extract a shared dependency."
-        }
-    };
+    let metadata = rule.metadata();
     ArchitectureFinding {
-        rule,
+        rule: rule.id,
         primary: SourceLocation {
             path: edge.from.clone(),
             span: first.span,
         },
         owner: first.owner,
         edge: edge.clone(),
-        severity: Severity::Warning,
-        confidence: Confidence::High,
-        message,
+        severity: metadata.severity,
+        confidence: metadata.confidence,
+        message: metadata.message,
     }
 }
