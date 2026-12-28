@@ -38,25 +38,34 @@ fn compact(policy: &mut Value) {
     let Some(rules) = policy["rules"].as_object_mut() else {
         return;
     };
-    for id in [
-        "quality.god-class",
-        "quality.magic-values",
-        "quality.duplication",
-    ] {
-        if rules.get(id) == Some(&Value::Null) {
-            rules.remove(id);
+    // These twelve entries were mandatory in the original v1 policy.
+    const REQUIRED: &[&str] = &[
+        "quality.cognitive",
+        "quality.cyclomatic",
+        "quality.nesting",
+        "quality.parameters",
+        "quality.logical-operators",
+        "quality.physical-lines",
+        "rust.unwrap",
+        "rust.placeholder",
+        "typescript.explicit-any",
+        "react.conditional-state",
+        "architecture.cycle",
+        "architecture.forbidden-import",
+    ];
+    let defaults = ScanPolicy::default();
+    rules.retain(|name, value| {
+        if REQUIRED.contains(&name.as_str()) {
+            return true;
         }
-    }
-    for id in [
-        "quality.empty-handler",
-        "quality.global-mutable-state",
-        "quality.potentially-unused",
-        "quality.unreachable",
-    ] {
-        if rules.get(id) == Some(&Value::Bool(false)) {
-            rules.remove(id);
+        match builtin_rule(name).map(|r| r.setting(&defaults)) {
+            Some(RuleSetting::Toggle(_)) => *value != Value::Bool(false),
+            Some(RuleSetting::Maximum(_) | RuleSetting::Class(_) | RuleSetting::Minimum(_)) => {
+                !value.is_null()
+            }
+            _ => true,
         }
-    }
+    });
 }
 
 pub(crate) fn write(

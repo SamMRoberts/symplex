@@ -27,14 +27,33 @@ const OPTIONS: &[(&str, &str)] = &[
         "  Standard warnings
     quality.physical-lines=50    quality.nesting=3
     quality.logical-operators=3  architecture.cycle=on
-    quality.unreachable=on
+    quality.unreachable=on       quality.self-assignment=on
+    quality.duplicate-key=on
+    quality.redundant-conditional=on
+    quality.return-in-finally=on quality.throw-in-finally=on
   Standard reviews
     quality.potentially-unused=on  quality.empty-handler=on
     quality.global-mutable-state=on
+    quality.empty-branch=on    quality.unused-parameter=on
+    quality.blocking-async=on
+    quality.hardcoded-credentials=on
+    quality.unbounded-recursion=on
   Optional reviews (use on for these defaults)
     quality.god-class=20,50    Methods and complexity
     quality.magic-values=3     Minimum uses per file
     quality.duplication=50     Minimum tokens per copy
+    quality.returns=5          Explicit returns per function
+    quality.cases=10           Cases per switch or match
+    quality.instance-fields=10 Fields per class or struct
+    quality.public-members=20  Members per class or module
+    quality.loop-nesting=3     Loop depth per function
+  Optional switches (enable with ID=on)
+    quality.boolean-flag       quality.unnecessary-else
+    quality.nested-ternary     quality.shadowing
+    quality.overwritten-assignment
+    quality.catch-all       quality.exception-control-flow
+    quality.busy-wait          quality.loop-string-concat
+    rust.forced-unwrap
   Set a rule to off to disable it. Promote a review
   with --severity ID=warning after enabling the rule.
   If settings change, review a fresh --write-baseline

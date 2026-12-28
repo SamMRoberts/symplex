@@ -29,7 +29,7 @@ Start with local or CI defaults, apply the optional `symplex.json` in the scan r
 | — | `--ci` or `--local` | Override CI detection for this invocation |
 | `format` | `--format FORMAT` | `text` by default, or `json` |
 
-Standard scans retain the original four language checks and add seven [anti-pattern categories](Rules.md#anti-pattern-policy). Repeat a list flag once per entry. Unknown keys, duplicate keys, duplicate scalar flags, repeated assignments to the same ID within one list, invalid values and unsupported versions fail before discovery. Choose at most one baseline source or write operation per layer. A CLI selection replaces the repository selection. Only the command line can request a write.
+Standard scans include the [anti-pattern policy](Rules.md#anti-pattern-policy) and [additional local checks](Rules.md#additional-local-checks). The five additional maxima also accept `on` for their suggested limits. Repeat a list flag once per entry. Unknown keys, duplicate keys, duplicate scalar flags, repeated assignments to the same ID within one list, invalid values and unsupported versions fail before discovery. Choose at most one baseline source or write operation per layer. A CLI selection replaces the repository selection. Only the command line can request a write.
 
 For example, in a repository with `ui` and `db` directories, this configuration warns about direct UI imports of database code and callables with more than four parameters.
 
@@ -107,7 +107,7 @@ In JSON mode stdout contains exactly one document for a scan, including partial 
 | `changes` | Present after evaluation. `added`, `worsened` and `improved` index current findings. `removed` indexes baseline findings. Indices start at zero. Lists are empty without a comparison |
 | `blocking` | Zero-based current finding indices responsible for a failed gate. An empty list alone does not establish a pass |
 
-AP findings add `empty_handler`, `mutable_binding`, `unreferenced`, `unreachable` (exit span), `class` (both counts and maxima), `repeated` (count, minimum and locations) and `duplicate` (token count and peer path and span) evidence. The text report includes related positions. Literal contents stay out of reports and snapshots. A `duplication_limit` diagnostic marks incomplete coverage.
+Additional syntax findings use `pattern` for evidence at the primary span and `measured` for numeric maxima. Credential spans identify the sensitive name or method. Other AP findings add `empty_handler`, `mutable_binding`, `unreferenced`, `unreachable` (exit span), `class` (both counts and maxima), `repeated` (count, minimum and locations) and `duplicate` (token count and peer path and span) evidence. The text report includes related positions. Literal contents stay out of reports and snapshots. A `duplication_limit` diagnostic marks incomplete coverage.
 
 Spans use zero-based, half-open UTF-8 byte offsets `{"start":0,"end":3}`. Names, signatures and receivers are spans into the same source revision. A report without findings can still be partial. For example, this excerpt omits the input list and other sections of a two-file report.
 

@@ -11,6 +11,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+pub mod additional;
 mod local;
 mod patterns;
 pub use patterns::{Block, DuplicateFacts, Literal, Sequence, Site, Statement};

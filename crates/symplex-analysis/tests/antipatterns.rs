@@ -300,7 +300,7 @@ fn separate_impl_blocks_signatures_and_callbacks_do_not_inflate_method_totals() 
         complexity: 2,
     });
     let files = [
-        ("a.rs", "impl A {fn a(){if x{}}} impl A{fn b(){}}"),
+        ("a.rs", "impl A {fn a(){if x{go();}}} impl A{fn b(){}}"),
         (
             "b.ts",
             "abstract class B{ abstract f():void; g(){run(()=>{if(x)f()})} h(){} }",

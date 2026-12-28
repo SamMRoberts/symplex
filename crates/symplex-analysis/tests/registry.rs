@@ -1,33 +1,69 @@
 use symplex_analysis::*;
 
+const EXPECTED_IDS: &[&str] = &[
+    "architecture.cycle",
+    "architecture.forbidden-import",
+    "quality.blocking-async",
+    "quality.boolean-flag",
+    "quality.busy-wait",
+    "quality.cases",
+    "quality.catch-all",
+    "quality.cognitive",
+    "quality.cyclomatic",
+    "quality.duplicate-key",
+    "quality.duplication",
+    "quality.empty-branch",
+    "quality.empty-handler",
+    "quality.exception-control-flow",
+    "quality.global-mutable-state",
+    "quality.god-class",
+    "quality.hardcoded-credentials",
+    "quality.instance-fields",
+    "quality.logical-operators",
+    "quality.loop-nesting",
+    "quality.loop-string-concat",
+    "quality.magic-values",
+    "quality.nested-ternary",
+    "quality.nesting",
+    "quality.overwritten-assignment",
+    "quality.parameters",
+    "quality.physical-lines",
+    "quality.potentially-unused",
+    "quality.public-members",
+    "quality.redundant-conditional",
+    "quality.return-in-finally",
+    "quality.returns",
+    "quality.self-assignment",
+    "quality.shadowing",
+    "quality.throw-in-finally",
+    "quality.unbounded-recursion",
+    "quality.unnecessary-else",
+    "quality.unreachable",
+    "quality.unused-parameter",
+    "react.conditional-state",
+    "rust.forced-unwrap",
+    "rust.placeholder",
+    "rust.unwrap",
+    "typescript.explicit-any",
+];
+const OPTIONAL_TOGGLES: &[&str] = &[
+    "quality.boolean-flag",
+    "quality.unnecessary-else",
+    "quality.nested-ternary",
+    "quality.shadowing",
+    "quality.overwritten-assignment",
+    "quality.catch-all",
+    "quality.exception-control-flow",
+    "rust.forced-unwrap",
+    "quality.busy-wait",
+    "quality.loop-string-concat",
+];
+
 #[test]
 fn catalog_has_one_entry_per_stable_id_including_disabled_rules() {
     let mut ids: Vec<_> = builtin_rules().map(|rule| rule.id().as_str()).collect();
     ids.sort_unstable();
-    assert_eq!(
-        ids,
-        [
-            "architecture.cycle",
-            "architecture.forbidden-import",
-            "quality.cognitive",
-            "quality.cyclomatic",
-            "quality.duplication",
-            "quality.empty-handler",
-            "quality.global-mutable-state",
-            "quality.god-class",
-            "quality.logical-operators",
-            "quality.magic-values",
-            "quality.nesting",
-            "quality.parameters",
-            "quality.physical-lines",
-            "quality.potentially-unused",
-            "quality.unreachable",
-            "react.conditional-state",
-            "rust.placeholder",
-            "rust.unwrap",
-            "typescript.explicit-any",
-        ]
-    );
+    assert_eq!(ids, EXPECTED_IDS);
     assert!(builtin_rule("rust.unknown").is_none());
     for name in ids {
         let rule = builtin_rule(name).unwrap();
@@ -56,7 +92,7 @@ fn setting_access_changes_only_the_selected_rule() {
         let max = Some(i as u64);
         let expected = match rule.setting_mut(&mut policy) {
             RuleSettingMut::Toggle(value) => {
-                assert!(*value);
+                assert_eq!(*value, !OPTIONAL_TOGGLES.contains(&rule.id().as_str()));
                 *value = !*value;
                 RuleSetting::Toggle(*value)
             }
@@ -166,7 +202,7 @@ fn syntax_settings_select_only_their_own_findings_and_diagnostics() {
 
 #[test]
 fn individual_maxima_select_the_corresponding_callable_measurement() {
-    let source = b"pub fn f(x: bool, y: bool) {\n if x && y {}\n}";
+    let source = b"pub fn f(x: bool, y: bool) {\n if x && y {go();}\n}";
     for (name, value) in [
         ("quality.cognitive", 2),
         ("quality.cyclomatic", 3),
@@ -246,6 +282,13 @@ fn catalog_distinguishes_execution_stages_even_for_disabled_rules() {
         let expected = match rule.id() {
             ScanRule::Duplication => Repository,
             ScanRule::Architecture(_) => Architecture,
+            ScanRule::Local(
+                RuleId::Returns
+                | RuleId::Cases
+                | RuleId::InstanceFields
+                | RuleId::PublicMembers
+                | RuleId::LoopNesting,
+            ) => Syntax,
             ScanRule::Local(_)
                 if matches!(
                     rule.setting(&ScanPolicy::default()),

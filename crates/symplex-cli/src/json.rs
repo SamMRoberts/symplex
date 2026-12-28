@@ -161,46 +161,44 @@ fn finding(f: &ScanFinding) -> Value {
 }
 
 fn evidence(e: &ScanEvidence) -> Value {
-    let local = match e {
+    use ScanEvidence::Local;
+    match e {
         ScanEvidence::Duplicate { tokens, peer } => {
-            return json!({"kind":"duplicate","tokens":tokens,"peer":{"path":peer.path.as_str(),"span":span(peer.span)}});
+            json!({"kind":"duplicate","tokens":tokens,"peer":{"path":peer.path.as_str(),"span":span(peer.span)}})
         }
-        ScanEvidence::Edge(edge) => return json!({"kind":"edge","edge":graph::edge(edge)}),
-        ScanEvidence::Local(local) => local,
-    };
-    match *local {
-        Evidence::Class {
+        ScanEvidence::Edge(edge) => json!({"kind":"edge","edge":graph::edge(edge)}),
+        Local(Evidence::Class {
             methods,
             complexity,
             max_methods,
             max_complexity,
-        } => {
+        }) => {
             json!({"kind":"class","methods":methods,"complexity":complexity,"max_methods":max_methods,"max_complexity":max_complexity})
         }
-        Evidence::Repeated {
-            ref locations,
-            minimum,
-        } => {
+        Local(Evidence::Repeated { locations, minimum }) => {
             json!({"kind":"repeated","count":locations.len(),"locations":locations.iter().copied().map(span).collect::<Vec<_>>(),"minimum":minimum})
         }
-        Evidence::EmptyHandler => json!({"kind":"empty_handler"}),
-        Evidence::MutableBinding => json!({"kind":"mutable_binding"}),
-        Evidence::Unreferenced => json!({"kind":"unreferenced"}),
-        Evidence::Unreachable { exit } => json!({"kind":"unreachable","exit":span(exit)}),
-        Evidence::Measured {
+        Local(Evidence::Pattern) => json!({"kind":"pattern"}),
+        Local(Evidence::EmptyHandler) => json!({"kind":"empty_handler"}),
+        Local(Evidence::MutableBinding) => json!({"kind":"mutable_binding"}),
+        Local(Evidence::Unreferenced) => json!({"kind":"unreferenced"}),
+        Local(Evidence::Unreachable { exit }) => json!({"kind":"unreachable","exit":span(*exit)}),
+        Local(Evidence::Measured {
             value,
             limit,
             direction: Direction::Maximum,
-        } => json!({"kind":"measured","value":value,"limit":limit,"direction":"maximum"}),
-        Evidence::Annotation { span: range } => json!({"kind":"annotation","span":span(range)}),
-        Evidence::Method { receiver } => json!({"kind":"method","receiver":span(receiver)}),
-        Evidence::Placeholder { name } => json!({"kind":"placeholder","name":span(name)}),
-        Evidence::Hook {
+        }) => json!({"kind":"measured","value":value,"limit":limit,"direction":"maximum"}),
+        Local(Evidence::Annotation { span: range }) => {
+            json!({"kind":"annotation","span":span(*range)})
+        }
+        Local(Evidence::Method { receiver }) => json!({"kind":"method","receiver":span(*receiver)}),
+        Local(Evidence::Placeholder { name }) => json!({"kind":"placeholder","name":span(*name)}),
+        Local(Evidence::Hook {
             binding,
             hook,
             branch,
-        } => {
-            json!({"kind":"hook","binding":span(binding),"hook":span(hook),"branch":files::branch(branch)})
+        }) => {
+            json!({"kind":"hook","binding":span(*binding),"hook":span(*hook),"branch":files::branch(*branch)})
         }
     }
 }

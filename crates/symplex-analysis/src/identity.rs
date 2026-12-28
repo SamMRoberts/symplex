@@ -40,7 +40,8 @@ fn evidence<'a>(source: &'a str, f: &Finding) -> &'a str {
     let range = match f.evidence {
         // A changed score or body must not change the measured symbol's identity.
         Evidence::Class { .. } | Evidence::Measured { .. } | Evidence::EmptyHandler => return "",
-        Evidence::Repeated { .. }
+        Evidence::Pattern
+        | Evidence::Repeated { .. }
         | Evidence::MutableBinding
         | Evidence::Unreferenced
         | Evidence::Unreachable { .. } => f.primary.span,

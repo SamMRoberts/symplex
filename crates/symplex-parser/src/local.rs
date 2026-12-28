@@ -6,6 +6,7 @@ use crate::checked_span;
 /// Grammar facts for local checks from the same tree as the symbol records.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LocalFacts {
+    pub additional: crate::additional::Facts,
     /// Requested only for repository duplication scans.
     pub duplicates: Option<crate::DuplicateFacts>,
     pub literals: Option<Vec<crate::Literal>>,

@@ -110,7 +110,15 @@ Local scans default to advisory mode. Check the summary for partial coverage eve
 
 Standard scans warn above 50 physical lines per callable, three logical operators per condition and three nesting levels. Confirmed dependency cycles and definite unreachable code can also block a gate. Potentially unused declarations, empty error handlers and explicitly mutable globals appear for review. Existing language checks remain enabled.
 
-Enable the three optional reviews together with this command.
+Five additional warnings cover self-assignment, duplicate keys, identical branches, and returns or escaping throws in finally blocks. Empty branches, unused parameters, possible hardcoded credentials, blocking calls in async code and direct recursion without a visible exit are advisory by default.
+
+The [additional rule catalog](docs/specifications/Rules.md#additional-local-checks) includes 15 opt-in checks. For example, enable reviews for more than five returns, loop depth above two, and Rust `.expect(…)`, `.expect_err(…)` or `.unwrap_err()` calls.
+
+```sh
+symplex scan . --local --rule quality.returns=on --rule quality.loop-nesting=2 --rule rust.forced-unwrap=on
+```
+
+Enable the God Class, magic value and duplication reviews together with this command.
 
 ```sh
 symplex scan . --local --rule quality.god-class=on --rule quality.magic-values=on --rule quality.duplication=on

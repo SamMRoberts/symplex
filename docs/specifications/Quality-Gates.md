@@ -40,13 +40,27 @@ The [library](../../crates/symplex-analysis/src/gates.rs) offers `current.compar
 
 Named scopes use their enclosing declarations. Anonymous callables also use a nearby binding or callee when available. Within a scope, evidence includes the method receiver, annotated identifier, macro name or hook call as applicable. Metric findings follow the callable through score changes. Architecture findings use the directed file pair. Renames or changed evidence can appear as removal plus addition. When a matching identity repeats on either side, comparison fails with `ambiguous`. The [gate tests](../../crates/symplex-analysis/tests/gates.rs) exercise these boundaries.
 
-The standard length, predicate, nesting, confirmed cycle and unreachable warnings follow the selected gate. Potentially unused declarations, empty handlers, mutable globals and all three optional checks are informational reviews. Only an explicit `warning` override on an enabled review makes it eligible to block. Review findings compare categorically, including the two minimum settings and the paired class setting. Copy identity uses its own scope and normalized tokens, independent of a peer's location.
+The standard length, predicate, nesting, confirmed cycle and unreachable warnings follow the selected gate. Potentially unused declarations, empty handlers, mutable globals and the optional aggregate checks are informational reviews. Only an explicit `warning` override on an enabled review makes it eligible to block. The [additional local checks](Rules.md#additional-local-checks) add five warnings and five default reviews. The five optional maxima compare measured values. Other reviews compare categorically, including minimum settings and the paired class setting. Copy identity uses its own scope and normalized tokens, independent of a peer's location.
 
 ## Upgrading an existing baseline
 
-Snapshot v1 verifies its checksum and completeness before comparing the policy. Only the seven new IDs can be omitted when disabled. The original twelve settings, including disabled keys, must still match. A missing original ID or a newly enabled check prevents comparison. Invalid records, including impossible severities, are rejected.
+Snapshot v1 verifies its checksum and completeness before comparing the policy. IDs added after the original twelve can be omitted when disabled. The original twelve settings, including disabled keys, must still match. A missing original ID or a newly enabled check prevents comparison. Invalid records, including impossible severities, are rejected.
 
-To compare with a snapshot made under the old defaults, add these assignments to `symplex.json`. Preserve your prior overrides where they differ.
+For a snapshot taken after AP13, retain your previous settings and add the following overrides to `symplex.json`. They disable only the ten new defaults.
+
+```json
+{
+  "rules": [
+    "quality.self-assignment=off", "quality.empty-branch=off",
+    "quality.redundant-conditional=off", "quality.unused-parameter=off",
+    "quality.duplicate-key=off", "quality.return-in-finally=off",
+    "quality.throw-in-finally=off", "quality.hardcoded-credentials=off",
+    "quality.blocking-async=off", "quality.unbounded-recursion=off"
+  ]
+}
+```
+
+For a snapshot from before AP1, also include these eight assignments if they match your previous policy. Combine both lists in a single `rules` array.
 
 ```json
 {

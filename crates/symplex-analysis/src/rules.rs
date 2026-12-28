@@ -1,9 +1,13 @@
 mod aggregate;
 mod conditional_state;
 mod explicit_any;
+mod flow;
 mod patterns;
+mod performance;
 mod placeholder;
 pub(crate) mod registry;
+mod reliability;
+mod state;
 mod unwrap;
 
 use crate::{
@@ -48,6 +52,31 @@ impl Default for ClassLimits {
 /// Standard scans check syntax, length, nesting and logical operators.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RuleOptions {
+    pub self_assignment: bool,
+    pub returns: Option<u64>,
+    pub cases: Option<u64>,
+    pub boolean_flag: bool,
+    pub empty_branch: bool,
+    pub redundant_conditional: bool,
+    pub unnecessary_else: bool,
+    pub nested_ternary: bool,
+    pub shadowing: bool,
+    pub unused_parameter: bool,
+    pub overwritten_assignment: bool,
+    pub duplicate_key: bool,
+    pub instance_fields: Option<u64>,
+    pub public_members: Option<u64>,
+    pub catch_all: bool,
+    pub exception_control_flow: bool,
+    pub return_in_finally: bool,
+    pub throw_in_finally: bool,
+    pub hardcoded_credentials: bool,
+    pub forced_unwrap: bool,
+    pub busy_wait: bool,
+    pub blocking_async: bool,
+    pub loop_string_concat: bool,
+    pub loop_nesting: Option<u64>,
+    pub unbounded_recursion: bool,
     pub god_class: Option<ClassLimits>,
     pub magic_values: Option<std::num::NonZeroU64>,
     pub empty_handler: bool,
@@ -70,6 +99,31 @@ impl Default for RuleOptions {
                 logical_operators: Some(3),
                 ..Limits::default()
             },
+            self_assignment: true,
+            returns: None,
+            cases: None,
+            boolean_flag: false,
+            empty_branch: true,
+            redundant_conditional: true,
+            unnecessary_else: false,
+            nested_ternary: false,
+            shadowing: false,
+            unused_parameter: true,
+            overwritten_assignment: false,
+            duplicate_key: true,
+            instance_fields: None,
+            public_members: None,
+            catch_all: false,
+            exception_control_flow: false,
+            return_in_finally: true,
+            throw_in_finally: true,
+            hardcoded_credentials: true,
+            forced_unwrap: false,
+            busy_wait: false,
+            blocking_async: true,
+            loop_string_concat: false,
+            loop_nesting: None,
+            unbounded_recursion: true,
             god_class: None,
             magic_values: None,
             unwrap: true,
@@ -211,6 +265,35 @@ struct SyntaxContext<'a> {
 }
 
 impl SyntaxContext<'_> {
+    fn pattern(&mut self, site: symplex_parser::Site) {
+        self.record(site.span, site.owner, Evidence::Pattern)
+    }
+
+    fn target(&self, name: ByteSpan) -> Option<ByteSpan> {
+        let refs = &self.analysis.references;
+        let i = refs.binary_search_by_key(&name, |r| r.name).ok()?;
+        match refs[i].target {
+            crate::Target::Binding(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    fn maximum(&mut self, site: symplex_parser::Site, value: u64, limit: Option<u64>) {
+        if let Some(limit) = limit
+            && value > limit
+        {
+            self.record(
+                site.span,
+                site.owner,
+                Evidence::Measured {
+                    value,
+                    limit,
+                    direction: Direction::Maximum,
+                },
+            );
+        }
+    }
+
     fn record(&mut self, span: ByteSpan, owner: Option<ByteSpan>, evidence: Evidence) {
         self.reports.findings.push(self.rule.metadata.local(
             self.rule.id,

@@ -49,7 +49,7 @@ fn invoke(root: &Path, args: &[&str]) -> Output {
 const MIXED: [(&str, &str); 3] = [
     (
         "view.tsx",
-        "import './api';\r\nexport function Card(é: any) {return <div/>}",
+        "import './api';\r\nexport function Card(é: any) {return <div>{é}</div>}",
     ),
     ("lib.rs", "pub fn f() {\n\tx.unwrap();\n}"),
     ("api.ts", "export const read = () => 1;"),
@@ -577,7 +577,7 @@ fn groups_keep_all_findings_and_mark_only_engine_blockers() {
     write_files(
         root.path(),
         &[
-            ("a.rs", "fn stub() { todo!() }\nfn add(x: i32) {}"),
+            ("a.rs", "fn stub() { todo!() }\nfn add(_x: i32) {}"),
             ("b.ts", "import './c'; const x: any = 1;"),
             ("c.ts", ""),
         ],
@@ -812,5 +812,28 @@ fn anti_pattern_help_and_reports_describe_new_evidence() {
         "quality.duplication",
     ] {
         assert_eq!(filtered["policy"]["rules"][id], Value::Null);
+    }
+}
+
+#[test]
+fn additional_help_and_redaction() {
+    let root = tempdir().unwrap();
+    write_files(
+        root.path(),
+        &[("a.ts", "export const apiKey='synthetic_marker_123';")],
+    );
+    let output = invoke(root.path(), &[]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("quality.hardcoded-credentials"));
+    assert!(!text.contains("synthetic_marker"));
+    assert!(output.stderr.is_empty());
+    let help = String::from_utf8(run(&["scan", "--help"]).stdout).unwrap();
+    for id in [
+        "quality.returns=5",
+        "quality.loop-nesting=3",
+        "rust.forced-unwrap",
+        "quality.self-assignment",
+    ] {
+        assert!(help.contains(id), "{id}");
     }
 }

@@ -5,6 +5,7 @@ use symplex_analysis::{
 
 fn scan(path: &str, source: &str, mut options: RuleOptions) -> CheckedAnalysis {
     // Exercise the original syntax checks independently from AP3–AP6.
+    options.unused_parameter = false;
     options.potentially_unused = false;
     options.global_mutable_state = false;
     options.empty_handler = false;

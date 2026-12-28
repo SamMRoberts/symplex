@@ -2,6 +2,7 @@ use symplex_analysis::*;
 
 fn scan_copies(files: &[(&str, &str)], minimum: u64) -> Report {
     let mut policy = ScanPolicy::default();
+    policy.local.unused_parameter = false;
     let rule = builtin_rule("quality.duplication").expect("registered");
     let RuleSettingMut::Minimum(value, _) = rule.setting_mut(&mut policy) else {
         panic!()

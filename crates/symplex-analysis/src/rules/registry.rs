@@ -49,6 +49,10 @@ pub trait Rule: Sync {
     fn category(&self) -> RuleCategory;
     /// Finding defaults before severity overrides.
     fn metadata(&self) -> RuleMetadata;
+    /// Inclusive maximum selected by an explicit "on", when supported.
+    fn default_maximum(&self) -> Option<u64> {
+        None
+    }
     /// Read this rule's current setting without copying boundary lists.
     fn setting<'a>(&self, policy: &'a ScanPolicy) -> RuleSetting<'a>;
     /// Edit just this setting. Severity overrides remain independent.
@@ -96,6 +100,7 @@ impl RuleMetadata {
 
 pub(super) enum SyntaxOption {
     Toggle(fn(&mut RuleOptions) -> &mut bool),
+    Maximum(fn(&mut RuleOptions) -> &mut Option<u64>, u64),
     MagicValues,
     GodClass,
 }
@@ -111,6 +116,7 @@ impl SyntaxRule {
     // Read a copy through the same field selector used to edit the policy.
     pub fn enabled(&self, mut options: RuleOptions) -> bool {
         match self.option {
+            SyntaxOption::Maximum(field, _) => field(&mut options).is_some(),
             SyntaxOption::Toggle(field) => *field(&mut options),
             SyntaxOption::MagicValues => options.magic_values.is_some(),
             SyntaxOption::GodClass => options.god_class.is_some(),
@@ -119,6 +125,13 @@ impl SyntaxRule {
 }
 
 impl Rule for SyntaxRule {
+    fn default_maximum(&self) -> Option<u64> {
+        if let SyntaxOption::Maximum(_, value) = self.option {
+            Some(value)
+        } else {
+            None
+        }
+    }
     fn category(&self) -> RuleCategory {
         RuleCategory::Syntax
     }
@@ -133,6 +146,10 @@ impl Rule for SyntaxRule {
 
     fn setting<'a>(&self, policy: &'a ScanPolicy) -> RuleSetting<'a> {
         match self.option {
+            SyntaxOption::Maximum(field, _) => RuleSetting::Maximum({
+                let mut local = policy.local;
+                *field(&mut local)
+            }),
             SyntaxOption::Toggle(_) => RuleSetting::Toggle(self.enabled(policy.local)),
             SyntaxOption::MagicValues => RuleSetting::Minimum(policy.local.magic_values),
             SyntaxOption::GodClass => RuleSetting::Class(policy.local.god_class),
@@ -141,6 +158,7 @@ impl Rule for SyntaxRule {
 
     fn setting_mut<'a>(&self, policy: &'a mut ScanPolicy) -> RuleSettingMut<'a> {
         match self.option {
+            SyntaxOption::Maximum(field, _) => RuleSettingMut::Maximum(field(&mut policy.local)),
             SyntaxOption::Toggle(field) => RuleSettingMut::Toggle(field(&mut policy.local)),
             SyntaxOption::MagicValues => {
                 RuleSettingMut::Minimum(&mut policy.local.magic_values, NonZeroU64::new(3).unwrap())
@@ -219,6 +237,206 @@ impl Rule for GraphRule {
 
 // Register each built-in once, grouped by the input its check needs.
 pub(super) static SYNTAX: &[SyntaxRule] = &[
+    SyntaxRule {
+        id: RuleId::SelfAssignment,
+        check: super::state::self_assignment,
+        option: SyntaxOption::Toggle(|o| &mut o.self_assignment),
+        metadata: RuleMetadata::warning(
+            "A local is assigned its own value. Remove the redundant assignment.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::Returns,
+        check: super::flow::returns,
+        option: SyntaxOption::Maximum(|o| &mut o.returns, 5),
+        metadata: RuleMetadata::review(
+            "This function has many explicit returns. Simplify its exit paths.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::Cases,
+        check: super::flow::cases,
+        option: SyntaxOption::Maximum(|o| &mut o.cases, 10),
+        metadata: RuleMetadata::review(
+            "This dispatch has many cases. Consider grouping related behavior.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::BooleanFlag,
+        check: super::state::boolean_flag,
+        option: SyntaxOption::Toggle(|o| &mut o.boolean_flag),
+        metadata: RuleMetadata::review(
+            "A boolean parameter selects execution paths. Consider separate named operations.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::EmptyBranch,
+        check: super::flow::empty_branch,
+        option: SyntaxOption::Toggle(|o| &mut o.empty_branch),
+        metadata: RuleMetadata::review(
+            "This branch does no work. Remove it or explain why it is empty.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::RedundantConditional,
+        check: super::flow::redundant_conditional,
+        option: SyntaxOption::Toggle(|o| &mut o.redundant_conditional),
+        metadata: RuleMetadata::warning(
+            "Both branches contain identical code. Consolidate them while preserving condition side effects.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::UnnecessaryElse,
+        check: super::flow::unnecessary_else,
+        option: SyntaxOption::Toggle(|o| &mut o.unnecessary_else),
+        metadata: RuleMetadata::review(
+            "The preceding branch exits. Consider removing the else and reducing indentation.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::NestedTernary,
+        check: super::flow::nested_ternary,
+        option: SyntaxOption::Toggle(|o| &mut o.nested_ternary),
+        metadata: RuleMetadata::review(
+            "Nested ternaries can obscure decisions. Use a named expression or separate conditions.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::Shadowing,
+        check: super::state::shadowing,
+        option: SyntaxOption::Toggle(|o| &mut o.shadowing),
+        metadata: RuleMetadata::review(
+            "This local hides an enclosing binding. Consider a distinct name.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::UnusedParameter,
+        check: super::state::unused_parameter,
+        option: SyntaxOption::Toggle(|o| &mut o.unused_parameter),
+        metadata: RuleMetadata::review(
+            "No use of this parameter was observed. Verify the signature before removing it.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::OverwrittenAssignment,
+        check: super::state::overwritten_assignment,
+        option: SyntaxOption::Toggle(|o| &mut o.overwritten_assignment),
+        metadata: RuleMetadata::review(
+            "A later assignment replaces this value before a read. Check for lost work and side effects.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::DuplicateKey,
+        check: super::state::duplicate_key,
+        option: SyntaxOption::Toggle(|o| &mut o.duplicate_key),
+        metadata: RuleMetadata::warning(
+            "This key appears more than once. Check which value should be retained.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::InstanceFields,
+        check: super::flow::instance_fields,
+        option: SyntaxOption::Maximum(|o| &mut o.instance_fields, 10),
+        metadata: RuleMetadata::review(
+            "This type has many instance fields. Consider grouping related state.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PublicMembers,
+        check: super::flow::public_members,
+        option: SyntaxOption::Maximum(|o| &mut o.public_members, 20),
+        metadata: RuleMetadata::review(
+            "This public interface is large. Consider narrowing the exposed API.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CatchAll,
+        check: super::reliability::catch_all,
+        option: SyntaxOption::Toggle(|o| &mut o.catch_all),
+        metadata: RuleMetadata::review(
+            "This catch handles every error without filtering or propagation. Check for unexpected failures.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::ExceptionControlFlow,
+        check: super::reliability::exception_control_flow,
+        option: SyntaxOption::Toggle(|o| &mut o.exception_control_flow),
+        metadata: RuleMetadata::review(
+            "A locally caught sentinel selects a path. Consider an explicit branch.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::ReturnInFinally,
+        check: super::reliability::return_in_finally,
+        option: SyntaxOption::Toggle(|o| &mut o.return_in_finally),
+        metadata: RuleMetadata::warning(
+            "A return in finally can suppress a failure or replace a return value. Move it outside cleanup.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::ThrowInFinally,
+        check: super::reliability::throw_in_finally,
+        option: SyntaxOption::Toggle(|o| &mut o.throw_in_finally),
+        metadata: RuleMetadata::warning(
+            "A throw escaping finally can mask an earlier failure. Handle cleanup failures separately.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::HardcodedCredentials,
+        check: super::reliability::hardcoded_credentials,
+        option: SyntaxOption::Toggle(|o| &mut o.hardcoded_credentials),
+        metadata: RuleMetadata::review(
+            "Possible hardcoded credential. Use a secret provider and rotate exposed credentials.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::ForcedUnwrap,
+        check: super::reliability::forced_unwrap,
+        option: SyntaxOption::Toggle(|o| &mut o.forced_unwrap),
+        metadata: RuleMetadata::review(
+            "This Rust method may panic on an unexpected result. Review the receiver and handle failure explicitly.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::BusyWait,
+        check: super::performance::busy_wait,
+        option: SyntaxOption::Toggle(|o| &mut o.busy_wait),
+        metadata: RuleMetadata::review(
+            "This loop may spin without waiting. Consider a blocking wait or a yield.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::BlockingAsync,
+        check: super::performance::blocking_async,
+        option: SyntaxOption::Toggle(|o| &mut o.blocking_async),
+        metadata: RuleMetadata::review(
+            "A synchronous call can block async execution. Use an async API or a dedicated worker.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::LoopStringConcat,
+        check: super::performance::loop_string_concat,
+        option: SyntaxOption::Toggle(|o| &mut o.loop_string_concat),
+        metadata: RuleMetadata::review(
+            "Repeated string concatenation in a loop can allocate repeatedly. Consider buffering the pieces.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::LoopNesting,
+        check: super::flow::loop_nesting,
+        option: SyntaxOption::Maximum(|o| &mut o.loop_nesting, 3),
+        metadata: RuleMetadata::review(
+            "Loops exceed the nesting limit. Consider simplifying the traversal.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::UnboundedRecursion,
+        check: super::performance::unbounded_recursion,
+        option: SyntaxOption::Toggle(|o| &mut o.unbounded_recursion),
+        metadata: RuleMetadata::review(
+            "A direct recursive call has no visible termination path. Check for a missing base case.",
+        ),
+    },
     SyntaxRule {
         id: RuleId::GodClass,
         check: super::aggregate::god_class,

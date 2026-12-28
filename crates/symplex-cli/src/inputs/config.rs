@@ -205,13 +205,23 @@ fn apply_rules(policy: &mut ScanPolicy, key: &str, values: Vec<String>) -> Resul
             };
             policy.severity.insert(rule.id(), severity);
         } else {
-            set_rule(rule.setting_mut(policy), name, setting)?;
+            set_rule(
+                rule.setting_mut(policy),
+                name,
+                setting,
+                rule.default_maximum(),
+            )?;
         }
     }
     Ok(())
 }
 
-fn set_rule(setting: RuleSettingMut<'_>, name: &str, value: &str) -> Result<(), String> {
+fn set_rule(
+    setting: RuleSettingMut<'_>,
+    name: &str,
+    value: &str,
+    default_max: Option<u64>,
+) -> Result<(), String> {
     match setting {
         RuleSettingMut::Toggle(enabled) => {
             *enabled = match value {
@@ -221,13 +231,7 @@ fn set_rule(setting: RuleSettingMut<'_>, name: &str, value: &str) -> Result<(), 
             }
         }
         RuleSettingMut::Maximum(limit) => {
-            *limit =
-                match value {
-                    "off" => None,
-                    _ => Some(value.parse().map_err(|_| {
-                        format!("{name} expects an unsigned integer maximum or off")
-                    })?),
-                }
+            *limit = parse_maximum(name, value, default_max)?;
         }
         RuleSettingMut::Minimum(min, default) => {
             *min = optional(value, default, |n| {
@@ -248,6 +252,20 @@ fn set_rule(setting: RuleSettingMut<'_>, name: &str, value: &str) -> Result<(), 
         RuleSettingMut::Forbidden(_) => return Err(format!("{name} uses forbid pairs")),
     }
     Ok(())
+}
+
+fn parse_maximum(name: &str, value: &str, default: Option<u64>) -> Result<Option<u64>, String> {
+    match default {
+        Some(max) => optional(value, max, |v| {
+            v.parse()
+                .map_err(|_| format!("{name} expects an unsigned integer maximum, on or off"))
+        }),
+        None if value == "off" => Ok(None),
+        None => value
+            .parse()
+            .map(Some)
+            .map_err(|_| format!("{name} expects an unsigned integer maximum or off")),
+    }
 }
 
 fn optional<T>(

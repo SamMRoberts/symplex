@@ -32,6 +32,7 @@ pub struct SyntaxFacts {
 
 #[derive(Clone, Copy)]
 struct Context {
+    control: crate::additional::Scope,
     scope: Option<ByteSpan>,
     non_reference: Option<ByteSpan>,
     lexical: ByteSpan,
@@ -59,6 +60,9 @@ impl Context {
         } else if !self.in_test {
             self.in_test = local::test_scope(node, source)?;
         }
+        facts
+            .additional
+            .observe(node, source, &mut self.control, self.in_test)?;
         facts.observe(node, source, language, self.caller, self.in_test)
     }
 
@@ -136,6 +140,7 @@ impl SyntaxFacts {
         let mut parents = Vec::new();
         let file = checked_span(root, source)?;
         let mut context = Context {
+            control: Default::default(),
             lexical: file,
             function_scope: file,
             scope: None,

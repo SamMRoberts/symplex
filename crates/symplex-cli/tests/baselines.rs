@@ -37,7 +37,7 @@ fn snapshot_round_trip_is_deterministic_and_comparison_never_writes() {
     let dir = root.path();
     let file = dir.join("review.json");
     let src = dir.join("ui.ts");
-    fs::write(&src, "function SECRET(x:any) {}").unwrap();
+    fs::write(&src, "function SECRET(x:any) {return x}").unwrap();
     document(run(dir, &WRITE), 0);
     let bytes = fs::read(&file).unwrap();
     let snapshot: Value = serde_json::from_slice(&bytes).unwrap();
@@ -49,7 +49,7 @@ fn snapshot_round_trip_is_deterministic_and_comparison_never_writes() {
     let same = document(run(dir, &READ), 0);
     assert_eq!(same["comparison"], "complete");
     assert_eq!(same["changes"]["added"], json!([]));
-    fs::write(&src, "function different(x:any) {}").unwrap();
+    fs::write(&src, "function different(x:any) {return x}").unwrap();
     let changed = document(run(dir, &READ), 0);
     assert_eq!(changed["changes"]["added"], json!([0]));
     assert_eq!(changed["changes"]["removed"], json!([0]));
@@ -221,19 +221,19 @@ fn git_pins_revision_and_preserves_head_index_and_dirty_source() {
     let root = repository();
     let dir = root.path();
     let src = dir.join("a file.ts");
-    fs::write(&src, "function f(x:any) {}").unwrap();
+    fs::write(&src, "function f(x:any) {return x}").unwrap();
     fs::write(
         dir.join("symplex.json"),
         r#"{"rules":["typescript.explicit-any=off"]}"#,
     )
     .unwrap();
     let first = commit(dir);
-    fs::write(&src, "function f(x:string) {}").unwrap();
+    fs::write(&src, "function f(x:string) {return x}").unwrap();
     fs::write(dir.join("symplex.json"), "{}").unwrap();
     let head = commit(dir);
     fs::write(&src, "function staged() {}").unwrap();
     git(dir, &["add", "."]);
-    let dirty = "\nfunction f(x:any) {} function g(y:any) {}";
+    let dirty = "\nfunction f(x:any) {return x} function g(y:any) {return y}";
     fs::write(&src, dirty).unwrap();
     let index = fs::read(dir.join(".git/index")).unwrap();
     let prior = document(run(dir, &["--git", "HEAD~1"]), 0);
@@ -317,7 +317,7 @@ fn enforcement_all_modes_distinguish_a_worse_score_from_a_new_violation() {
     fs::write(&code, "fn f(x:X){}").unwrap();
     fs::write(
         dir.join("symplex.json"),
-        r#"{"rules":["quality.parameters=0","quality.potentially-unused=off"]}"#,
+        r#"{"rules":["quality.parameters=0","quality.potentially-unused=off","quality.unused-parameter=off"]}"#,
     )
     .unwrap();
     commit(dir);
@@ -600,7 +600,7 @@ fn all_builtin_rules_remain_compatible_with_pre_registry_snapshot() {
             "rules":["quality.cognitive=1","quality.cyclomatic=2","quality.nesting=0",
                 "quality.logical-operators=0","quality.parameters=1","quality.physical-lines=2",
                 "architecture.cycle=on","quality.unreachable=off","quality.empty-handler=off",
-                "quality.global-mutable-state=off","quality.potentially-unused=off"],
+                "quality.global-mutable-state=off","quality.self-assignment=off","quality.empty-branch=off","quality.redundant-conditional=off","quality.unused-parameter=off","quality.duplicate-key=off","quality.return-in-finally=off","quality.throw-in-finally=off","quality.hardcoded-credentials=off","quality.blocking-async=off","quality.unbounded-recursion=off","quality.potentially-unused=off"],
             "forbid":["b.ts=c.tsx"]
         })
         .to_string(),
@@ -938,4 +938,99 @@ fn duplication_exhaustion_cannot_overwrite_a_reviewed_baseline() {
         ),
         0,
     );
+}
+
+#[test]
+fn additional_defaults_and_credential_privacy() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let code = |marker: &str| {
+        fs::write(
+            dir.join("test.ts"),
+            format!("export function f(x:number){{x=x;}} export const password='{marker}';"),
+        )
+        .unwrap()
+    };
+    code("synthetic_marker_123");
+    let doc = document(run(dir, &["--mode", "strict"]), 1);
+    assert_eq!(doc["summary"]["findings"], 2);
+    assert!(!doc.to_string().contains("synthetic_marker"));
+    document(
+        run(
+            dir,
+            &["--mode", "strict", "--rule", "quality.self-assignment=off"],
+        ),
+        0,
+    );
+    document(
+        run(
+            dir,
+            &[
+                "--mode",
+                "strict",
+                "--rule",
+                "quality.self-assignment=off",
+                "--severity",
+                "quality.hardcoded-credentials=warning",
+            ],
+        ),
+        1,
+    );
+    document(run(dir, &WRITE), 0);
+    assert!(
+        !fs::read_to_string(dir.join("review.json"))
+            .unwrap()
+            .contains("synthetic_marker")
+    );
+    code("synthetic_second_marker_456");
+    let same = document(run(dir, &READ), 0);
+    assert_eq!(same["changes"]["added"], json!([]));
+    assert_eq!(same["changes"]["removed"], json!([]));
+}
+
+#[test]
+fn complexity_only_suppresses_additional_defaults_and_maxima() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(dir.join("x.ts"), "function f(x:number){x=x;return x}").unwrap();
+    let only = document(
+        run(dir, &["--complexity-only", "--rule", "quality.returns=0"]),
+        0,
+    );
+    assert_eq!(only["summary"]["findings"], 0);
+}
+
+#[test]
+fn new_limits_support_on_and_explicit_promotion() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(
+        dir.join("test.ts"),
+        "export function f(){if(a)return;if(b)return;if(c)return;if(d)return;if(e)return;return;}",
+    )
+    .unwrap();
+    for (id, limit) in [
+        ("returns", 5),
+        ("cases", 10),
+        ("instance-fields", 10),
+        ("public-members", 20),
+        ("loop-nesting", 3),
+    ] {
+        let key = format!("quality.{id}");
+        let doc = document(run(dir, &["--rule", &format!("{key}=on")]), 0);
+        assert_eq!(doc["policy"]["rules"][&key], limit);
+    }
+    let args = ["--mode", "strict", "--rule", "quality.returns=on"];
+    let d = document(run(dir, &args), 0);
+    assert_eq!(d["findings"][0]["evidence"]["value"], 6);
+    document(
+        run(
+            dir,
+            &[&args[..], &["--severity", "quality.returns=warning"]].concat(),
+        ),
+        1,
+    );
+    document(run(dir, &[&args[..], &WRITE].concat()), 0);
+    document(run(dir, &[&args[..], &READ].concat()), 0);
+    document(run(dir, &READ), 3);
 }

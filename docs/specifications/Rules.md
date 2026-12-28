@@ -1,6 +1,6 @@
 # Built-in rule design
 
-**Implemented for E1–E5, F3, RF1–RF8 and AP1–AP13.** See [Adding a built-in rule](#adding-a-built-in-rule) for the contributor workflow.
+**Implemented for E1–E5, F3, RF1–RF8 and AP1–AP41.** See [Adding a built-in rule](#adding-a-built-in-rule) for the contributor workflow.
 
 [`symplex_analysis::check`](../../crates/symplex-analysis/src/rules.rs) takes one logical path, its bytes and a borrowed `RuleOptions`. It returns the [measured analysis](Metrics.md), findings and rule diagnostics for the same revision. The [anti-pattern policy](#anti-pattern-policy) lists standard and optional checks. Cyclomatic, cognitive and parameter maxima require explicit settings in standard scans. Scanner limits are independent of the project's [engineering guidelines](../Engineering-Standards.md).
 
@@ -16,7 +16,7 @@ Severity describes importance. High confidence applies to the written pattern or
 
 ## Anti-pattern policy
 
-Standard scans enable seven categories. Dead code has separate settings for a definite exit and a missing reference. The four existing language checks remain enabled. Use these assignments in the `rules` array of `symplex.json` or pass one per `--rule`. Every entry accepts `off`. The three optional entries accept `on` for the limits shown.
+See also the [25 additional local checks](#additional-local-checks). Dead code has separate settings for a definite exit and a missing reference. The four existing language checks remain enabled. Use these assignments in the `rules` array of `symplex.json` or pass one per `--rule`. Every entry accepts `off`. The three optional entries in the table below accept `on` for the limits shown.
 
 | Setting | Standard scan | Evidence and interpretation |
 | --- | --- | --- |
@@ -39,6 +39,58 @@ The three metric maxima are inclusive. The first violations are 51, 4 and 4. The
 For unused code, restrict suggestions to simple private bindings in complete files. Skip script globals, visible Rust APIs, directly exported declarations, test scopes, `main` and underscore names. Another occurrence anywhere in the file can suppress a suggestion, including a re-export, macro argument, JSX reference or shadowed name. Rust format captures also count. Dynamic lookup can still hide a use. No suggestion proves removal safe.
 
 **Magic values.** Group exact source spellings, so number and string tokens, quote styles and numeric formats stay distinct. Report the first location, occurrence count and all spans. Exclude common zero and unit values, empty strings, direct named constant initializers, import paths, JSX text and attributes, and recognizable logging calls. Context filtering is syntactic. Custom logging wrappers, translation helpers and unrelated values with the same spelling can still match.
+
+## Additional local checks
+
+These 25 checks use the [local rule registry](../../crates/symplex-analysis/src/rules/registry.rs). Pass one `--rule ID=VALUE` per setting or add the same assignments to the `rules` array in `symplex.json`. Every rule accepts `off`. A warning can block the active gate. A review is informational unless explicitly promoted with `--severity ID=warning`. The [fixtures](../../crates/symplex-analysis/tests/additional.rs) show matching and excluded cases.
+
+### Enabled by default
+
+| ID | Default | Evidence and limits |
+| --- | --- | --- |
+| `quality.self-assignment` | Warning | Both sides of a direct assignment refer to the same local binding. Exclude properties and compound writes. |
+| `quality.duplicate-key` | Warning | A repeated static object key in TS or TSX, or a repeated literal in a Rust standard collection map constructed with `from` and an array of pairs. Skip computed keys, accessor pairs and struct initializers. Different escape spellings can evade detection. |
+| `quality.redundant-conditional` | Warning | Nonempty if and else branches or both arms of a ternary have identical syntax including names, operators and literal spellings. Ignore comments and spacing. Comparison stops after 4,096 node pairs. Preserve condition side effects when consolidating. |
+| `quality.return-in-finally` | Warning | A TS or TSX return inside cleanup can suppress a pending result. Skip nested functions. |
+| `quality.throw-in-finally` | Warning | A TS or TSX throw can escape cleanup. Ignore throws protected by a local catch and throws in callbacks. |
+| `quality.empty-branch` | Review | An if or else branch contains no executable statement. A Rust value expression counts as work. Empty handlers use `quality.empty-handler`. |
+| `quality.unused-parameter` | Review | A simple parameter has no observed use in a complete file. Respect lexical bindings, captures, JSX, macro arguments and underscore prefixes. Destructuring and constructor parameter properties are excluded. Check interface requirements before changing a signature. |
+| `quality.hardcoded-credentials` | Review | A string literal appears in a sensitive assignment or known argument position. Review the site privately and rotate any exposed credential. |
+| `quality.blocking-async` | Review | Recognized synchronous calls in async bodies include Rust standard thread and filesystem APIs and imported Node filesystem, child process and crypto APIs. Unknown wrappers and bare ambiguous names stay clear. |
+| `quality.unbounded-recursion` | Review | A direct call resolves to its enclosing named callable with no visible alternative path. Indirect recursion and dynamic dispatch are excluded. Check for a missing base case. |
+
+The credential check recognizes names such as `password`, `api_key`, `clientSecret` and `token`, the first argument to `bearer_auth` or `setPassword`, and the second argument to `basic_auth` or `login`. It skips runtime lookups, interpolated templates, common placeholders and literals shorter than six bytes. The finding points to the name and uses that name for identity. Reports and snapshots omit the value. This limited check cannot establish that a repository is free of secrets.
+
+### Opt-in maxima
+
+Use `on` to select the listed maximum, or supply an unsigned integer including zero. Each enabled rule emits a review only above the maximum. Counts stay local to one declaration or dispatch. Nested functions have their own counts.
+
+| ID | Maximum | First finding | Count |
+| --- | ---: | ---: | --- |
+| `quality.returns` | 5 | 6 | Explicit return statements or expressions per function. Implicit returns do not count. |
+| `quality.cases` | 10 | 11 | Explicit switch cases excluding default, or Rust match arms including a wildcard. Multiple patterns in one arm count once. |
+| `quality.instance-fields` | 10 | 11 | Direct instance fields per class or Rust struct, including TS constructor parameter properties. Skip static members. |
+| `quality.public-members` | 20 | 21 | Direct public class members, file exports or module declarations. Skip private, protected and inherited members. Do not expand wildcard exports. |
+| `quality.loop-nesting` | 3 | 4 | Maximum simultaneous loop depth per function. Intervening conditional branches add no depth. |
+
+### Opt-in switches
+
+These reviews accept `on` or `off`. They use local syntax and lexical bindings. Dynamic dispatch, aliases and uncertain paths may hide matches.
+
+| ID | Evidence and limits |
+| --- | --- |
+| `quality.boolean-flag` | An explicitly boolean parameter appears directly in a condition. Skip forwarding to another call. |
+| `quality.unnecessary-else` | The preceding branch always returns or throws. Skip partial exits and Rust expressions that may supply a value. |
+| `quality.nested-ternary` | A TS or TSX conditional expression contains another in the same function. |
+| `quality.shadowing` | A local hides a binding from an enclosing block. Ignore same-block Rust rebinding. |
+| `quality.overwritten-assignment` | An adjacent simple assignment writes the same local again without reading it. Stop at uncertain statements, calls and branches. Check initializer side effects. |
+| `quality.catch-all` | A nonempty TS or TSX catch has no visible filtering or propagation. A conditional, rethrow or returned call can suppress the suggestion. Returning a literal fallback alone still qualifies. |
+| `quality.exception-control-flow` | A local throw uses a literal sentinel tested with strict equality in its own catch. Ordinary throws alone stay clear. Handler inspection is bounded to 512 nodes per region. |
+| `rust.forced-unwrap` | Rust dot calls to `.expect(…)`, `.expect_err(…)` or `.unwrap_err()` with the expected argument count outside explicit tests. Receiver types are unknown. Recovery calls and the existing `rust.unwrap` policy stay separate. |
+| `quality.busy-wait` | An unbounded or simple polling loop is empty, continues immediately or uses a recognized spin hint. Unknown calls may wait, so the check skips them. |
+| `quality.loop-string-concat` | A loop accumulates text in a binding from outside the loop using addition or compound addition with string evidence. Numeric addition alone stays clear. |
+
+Shared mutable default arguments remain deferred. Rust has no default arguments and fresh TS and TSX array or object defaults are evaluated per call.
 
 ## Structural duplication
 
@@ -113,7 +165,7 @@ SyntaxRule {
 }
 ```
 
-For example, a future check for `.unwrap_err()` could reuse these method facts and receiver evidence. Give it its own ID, option, module, message, tests and registration. A check that needs argument details would first require new facts and fixtures in `symplex-parser`. Keep Tree-sitter handles there.
+For a check that needs argument counts, see [the separate Rust forced-unwrap rule](../../crates/symplex-analysis/src/rules/reliability.rs) and [its invocation facts](../../crates/symplex-parser/src/additional/values.rs). Keep Tree-sitter handles in the parser.
 
 ### Metric, graph and repository checks
 

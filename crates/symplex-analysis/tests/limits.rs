@@ -83,7 +83,7 @@ fn disabled_limits_and_unavailable_scores_never_create_violations() {
         ..Default::default()
     };
     let run = |source: &[u8]| check(LogicalPath::new("a.rs").unwrap(), source, &options).unwrap();
-    let result = run(b"fn bad() { if x { broken(; } } fn good(a: i32) { if x {} }");
+    let result = run(b"fn bad() { if x { broken(; } } fn good(a: i32) { if x {go(a);} }");
     assert_eq!(
         result.measured.analysis.coverage.status,
         InputStatus::Incomplete

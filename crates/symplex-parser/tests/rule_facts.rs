@@ -86,3 +86,32 @@ fn duplicate_extraction_keeps_whole_tokens_and_skips_damaged_bodies() {
         assert_eq!(duplicates.bindings.len(), 3);
     }
 }
+
+#[test]
+fn control_facts_isolate_callbacks_and_ignore_damaged_functions() {
+    let source =
+        "function bad(){return (; } function ok(){while(flag){run(()=>{return 3;});} return 1;}";
+    let (parsed, _, _, local) =
+        extract_for_checks(LogicalPath::new("a.ts").unwrap(), source.as_bytes()).unwrap();
+    assert_eq!(
+        parsed.coverage.status,
+        symplex_core::InputStatus::Incomplete
+    );
+    let functions = local
+        .additional
+        .functions
+        .iter()
+        .map(|f| (f.span.slice(source).unwrap(), f.returns, f.depth))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        functions,
+        [
+            (
+                "function ok(){while(flag){run(()=>{return 3;});} return 1;}",
+                1,
+                1
+            ),
+            ("()=>{return 3;}", 1, 0)
+        ]
+    );
+}

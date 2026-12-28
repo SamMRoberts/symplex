@@ -1,49 +1,63 @@
 use crate::{Branch, ByteSpan, SourceLocation};
 
-/// Built-in rules. Use [`Self::as_str`] for stable external identities.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum RuleId {
-    Cognitive,
-    Cyclomatic,
-    LogicalOperators,
-    Nesting,
-    Parameters,
-    PhysicalLines,
-    ConditionalState,
-    Placeholder,
-    Unwrap,
-    ExplicitAny,
-    GodClass,
-    MagicValues,
-    EmptyHandler,
-    GlobalMutableState,
-    Unreachable,
-    PotentiallyUnused,
-}
+// Define each local ID together with its stable external spelling. Changes
+// to declaration order must never affect serialized rule names.
+macro_rules! rule_ids {
+    ($($id:ident => $name:literal,)+) => {
+        /// Built-in rules. Use [`Self::as_str`] for stable external identities.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+        pub enum RuleId { $($id,)+ }
 
-impl RuleId {
-    /// Independent of display text, source coordinates and enum ordering.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::GodClass => "quality.god-class",
-            Self::MagicValues => "quality.magic-values",
-            Self::EmptyHandler => "quality.empty-handler",
-            Self::GlobalMutableState => "quality.global-mutable-state",
-            Self::Unreachable => "quality.unreachable",
-            Self::PotentiallyUnused => "quality.potentially-unused",
-
-            Self::Cognitive => "quality.cognitive",
-            Self::Cyclomatic => "quality.cyclomatic",
-            Self::LogicalOperators => "quality.logical-operators",
-            Self::Nesting => "quality.nesting",
-            Self::Parameters => "quality.parameters",
-            Self::PhysicalLines => "quality.physical-lines",
-            Self::ConditionalState => "react.conditional-state",
-            Self::Placeholder => "rust.placeholder",
-            Self::Unwrap => "rust.unwrap",
-            Self::ExplicitAny => "typescript.explicit-any",
+        impl RuleId {
+            pub const fn as_str(self) -> &'static str {
+                match self { $(Self::$id => $name,)+ }
+            }
         }
     }
+}
+
+rule_ids! {
+    Cognitive => "quality.cognitive",
+    Cyclomatic => "quality.cyclomatic",
+    LogicalOperators => "quality.logical-operators",
+    Nesting => "quality.nesting",
+    Parameters => "quality.parameters",
+    PhysicalLines => "quality.physical-lines",
+    ConditionalState => "react.conditional-state",
+    Placeholder => "rust.placeholder",
+    Unwrap => "rust.unwrap",
+    ExplicitAny => "typescript.explicit-any",
+    GodClass => "quality.god-class",
+    MagicValues => "quality.magic-values",
+    EmptyHandler => "quality.empty-handler",
+    GlobalMutableState => "quality.global-mutable-state",
+    Unreachable => "quality.unreachable",
+    PotentiallyUnused => "quality.potentially-unused",
+    SelfAssignment => "quality.self-assignment",
+    Returns => "quality.returns",
+    Cases => "quality.cases",
+    BooleanFlag => "quality.boolean-flag",
+    EmptyBranch => "quality.empty-branch",
+    RedundantConditional => "quality.redundant-conditional",
+    UnnecessaryElse => "quality.unnecessary-else",
+    NestedTernary => "quality.nested-ternary",
+    Shadowing => "quality.shadowing",
+    UnusedParameter => "quality.unused-parameter",
+    OverwrittenAssignment => "quality.overwritten-assignment",
+    DuplicateKey => "quality.duplicate-key",
+    InstanceFields => "quality.instance-fields",
+    PublicMembers => "quality.public-members",
+    CatchAll => "quality.catch-all",
+    ExceptionControlFlow => "quality.exception-control-flow",
+    ReturnInFinally => "quality.return-in-finally",
+    ThrowInFinally => "quality.throw-in-finally",
+    HardcodedCredentials => "quality.hardcoded-credentials",
+    ForcedUnwrap => "rust.forced-unwrap",
+    BusyWait => "quality.busy-wait",
+    BlockingAsync => "quality.blocking-async",
+    LoopStringConcat => "quality.loop-string-concat",
+    LoopNesting => "quality.loop-nesting",
+    UnboundedRecursion => "quality.unbounded-recursion",
 }
 
 /// Default importance, independent of the strength of the evidence.
@@ -80,13 +94,15 @@ pub enum Evidence {
         locations: Vec<ByteSpan>,
         minimum: u64,
     },
+    /// Local syntax at the primary location, classified by the rule ID.
+    Pattern,
     EmptyHandler,
     MutableBinding,
     Unreferenced,
     Unreachable {
         exit: ByteSpan,
     },
-    /// Versioned per-callable score in the rule's units.
+    /// Measured count or score in the rule's units.
     Measured {
         value: u64,
         limit: u64,

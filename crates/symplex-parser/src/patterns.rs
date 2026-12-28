@@ -201,7 +201,7 @@ fn attributed(node: Node<'_>) -> bool {
         .is_some_and(|n| n.kind() == "attribute_item")
 }
 
-fn executable(n: Node<'_>) -> bool {
+pub(crate) fn executable(n: Node<'_>) -> bool {
     if n.kind() == "variable_declaration" {
         return n
             .named_children(&mut n.walk())
@@ -240,6 +240,9 @@ fn sequence(node: Node<'_>, owner: ByteSpan, source: &str) -> Result<Sequence, S
 // Follow only explicit branches, never jumping into callbacks, loops or arbitrary calls.
 // Refuse to prove an exit if the branch tree exceeds the inspection budget.
 fn exits(node: Node<'_>) -> bool {
+    always_exits(node, true)
+}
+pub(crate) fn always_exits(node: Node<'_>, allow_jump: bool) -> bool {
     let mut pending = vec![node];
     for _ in 0..256 {
         let Some(n) = pending.pop() else { return true };
@@ -252,7 +255,7 @@ fn exits(node: Node<'_>) -> bool {
             | "break_expression"
             | "continue_statement"
             | "continue_expression" => {
-                if !valid_jump(n) {
+                if !allow_jump || !valid_jump(n) {
                     return false;
                 }
             }
