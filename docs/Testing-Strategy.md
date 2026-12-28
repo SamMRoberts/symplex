@@ -34,6 +34,14 @@ actionlint .github/workflows/release.yml
 
 The second command requires [actionlint](https://github.com/rhysd/actionlint). Once [Release Symplex](../.github/workflows/release.yml) is on the default branch, start a manual run. Check that all four native jobs pass, four downloads appear and the draft job is skipped. Each job runs the workspace tests, builds the optimized CLI, extracts its archive, compares the license and version, and checks that a local advisory scan fully analyzes one Rust file.
 
+Before tagging, set `[workspace.package].version` in the root `Cargo.toml` to an unused release version and run `cargo check --workspace` to refresh `Cargo.lock`. Verify the intended tag locally from the repository root (replace the example version).
+
+```sh
+GITHUB_EVENT_NAME=push GITHUB_REF=refs/tags/v0.2.1 GITHUB_OUTPUT=/dev/null python3 -B .github/scripts/release.py prepare
+```
+
+Commit both files and tag that commit. Retrying an existing tag builds the original commit with its original version.
+
 On the next version tag push, check that the draft has the [four expected files](../README.md#package-a-release) and remains unpublished. The workflow rejects a version mismatch before building and checks that the tag still points to the build commit before creating the draft.
 
 If a build fails, fix the cause before retrying. If an upload fails, inspect **Releases** for a partial draft. Compare it with the artifacts from that run and complete missing uploads from the same run before publishing. A rerun stops when a draft or published release already exists for the tag. It never replaces release assets.
