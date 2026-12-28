@@ -16,7 +16,9 @@ const OPTIONS: &[(&str, &str)] = &[
     ),
     (
         "Rules",
-        "  --rule ID=VALUE      Set a limit or switch a check on/off
+        "  --complexity-only    Check only cyclomatic and cognitive
+                       complexity (default limits 10 and 15)
+  --rule ID=VALUE      Set a limit or switch a check on/off
   --severity ID=LEVEL  Set info or warning for a rule
   --forbid FROM=TO     Block imports between relative paths",
     ),

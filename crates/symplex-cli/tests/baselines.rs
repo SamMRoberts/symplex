@@ -193,6 +193,30 @@ fn repository() -> tempfile::TempDir {
 }
 
 #[test]
+fn complexity_only_uses_the_same_rules_for_git_and_reviewed_snapshots() {
+    let root = repository();
+    let dir = root.path();
+    let file = dir.join("a.ts");
+    fs::write(&file, "function f(x:any) { if (x) {} }").unwrap();
+    commit(dir);
+    let flags = ["--complexity-only", "--rule", "quality.cyclomatic=1"];
+    document(run(dir, &WRITE), 0);
+    let stale = document(run(dir, &[&flags[..], &READ].concat()), 3);
+    assert_eq!(stale["comparison_error"], "incompatible_snapshot");
+    document(run(dir, &[&flags[..], &WRITE].concat()), 0);
+
+    fs::write(&file, "function f(x:string) { if (x) {} if (x) {} }").unwrap();
+    for source in [READ, ["--git", "HEAD"]] {
+        let args = [&flags[..], &source, &["--ci"]].concat();
+        let doc = document(run(dir, &args), 1);
+        assert_eq!(doc["comparison"], "complete");
+        assert_eq!(doc["changes"]["removed"], json!([]));
+        assert_eq!(doc["changes"]["worsened"], json!([0]));
+        assert_eq!(doc["findings"][0]["rule"], "quality.cyclomatic");
+    }
+}
+
+#[test]
 fn git_pins_revision_and_preserves_head_index_and_dirty_source() {
     let root = repository();
     let dir = root.path();

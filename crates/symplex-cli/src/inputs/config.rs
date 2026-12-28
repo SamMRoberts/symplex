@@ -3,8 +3,8 @@ use serde_core::de::{Deserializer, MapAccess, Visitor};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use symplex_analysis::{
-    ArchitectureRule, ForbiddenImport, GateMode, LogicalPath, RuleId, ScanPolicy, ScanRule,
-    Severity,
+    ArchitectureRule, ForbiddenImport, GateMode, Limits, LogicalPath, RuleId, RuleOptions,
+    ScanPolicy, ScanRule, Severity,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -46,17 +46,26 @@ impl Settings {
             includes: GlobSet::empty(),
             excludes: GlobSet::empty(),
         };
+        let mut flags = flags(args)?;
+        let complexity_only = flags.remove("complexity-only").is_some();
+        if complexity_only {
+            // Seed before both layers so an explicit "off" survives.
+            settings.policy.local.limits.cyclomatic = Some(10);
+            settings.policy.local.limits.cognitive = Some(15);
+        }
         if let Some(bytes) = config {
             repository(bytes)
                 .and_then(|layer| settings.apply(layer))
                 .map_err(|e| format!("symplex.json: {e}. Correct symplex.json and retry."))?;
         }
-        let mut flags = flags(args)?;
         settings.ci = match flags.remove("context") {
             Some(v) => v[0] == "--ci",
             None => std::env::var("CI").is_ok_and(|s| s == "1" || s.eq_ignore_ascii_case("true")),
         };
         settings.apply(flags)?;
+        if complexity_only {
+            retain_complexity(&mut settings.policy);
+        }
         if settings.ci
             && settings.source.is_none()
             && let Ok(branch) = std::env::var("GITHUB_BASE_REF")
@@ -131,6 +140,27 @@ impl Settings {
         }
         Ok(())
     }
+}
+
+fn retain_complexity(policy: &mut ScanPolicy) {
+    policy.local = RuleOptions {
+        limits: Limits {
+            cyclomatic: policy.local.limits.cyclomatic,
+            cognitive: policy.local.limits.cognitive,
+            ..Limits::default()
+        },
+        unwrap: false,
+        explicit_any: false,
+        conditional_state: false,
+        placeholder: false,
+    };
+    policy.architecture = Default::default();
+    policy.severity.retain(|rule, _| {
+        matches!(
+            rule,
+            ScanRule::Local(RuleId::Cyclomatic | RuleId::Cognitive)
+        )
+    });
 }
 
 fn patterns(key: &str, values: &[String]) -> Result<GlobSet, String> {
@@ -248,33 +278,19 @@ fn flags(args: &[&str]) -> Result<Layer, String> {
     let mut layer = Layer::new();
     let mut args = args.iter().copied();
     while let Some(flag) = args.next() {
+        if flag == "--complexity-only" {
+            if layer.insert("complexity-only".into(), vec![]).is_some() {
+                return Err("duplicate --complexity-only".into());
+            }
+            continue;
+        }
         if matches!(flag, "--ci" | "--local") {
             if layer.insert("context".into(), vec![flag.into()]).is_some() {
                 return Err("choose one of --ci or --local".into());
             }
             continue;
         }
-        let key = match flag {
-            "--rule" => "rules",
-            "--max-bytes" => "max_bytes",
-            "--write-baseline" => "write_baseline",
-            _ => flag
-                .strip_prefix("--")
-                .filter(|name| {
-                    matches!(
-                        *name,
-                        "mode"
-                            | "git"
-                            | "baseline"
-                            | "severity"
-                            | "include"
-                            | "exclude"
-                            | "format"
-                            | "forbid"
-                    )
-                })
-                .ok_or_else(|| format!("unknown scan option {flag:?}"))?,
-        };
+        let key = value_key(flag)?;
         let value = args
             .next()
             .filter(|v| !v.starts_with("--"))
@@ -290,6 +306,19 @@ fn flags(args: &[&str]) -> Result<Layer, String> {
         values.push(value.into());
     }
     Ok(layer)
+}
+
+fn value_key(flag: &str) -> Result<&str, String> {
+    match flag.strip_prefix("--") {
+        Some("rule") => Ok("rules"),
+        Some("max-bytes") => Ok("max_bytes"),
+        Some("write-baseline") => Ok("write_baseline"),
+        Some(
+            key @ ("mode" | "git" | "baseline" | "severity" | "include" | "exclude" | "format"
+            | "forbid"),
+        ) => Ok(key),
+        _ => Err(format!("unknown scan option {flag:?}")),
+    }
 }
 
 // Read entries before collecting them so duplicate keys cannot overwrite a policy.

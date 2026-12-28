@@ -122,6 +122,22 @@ Scan Rust files and skip fixture directories. Quote globs so Symplex matches pat
 symplex scan . --local --include '**/*.rs' --exclude '**/fixtures' --format json > symplex-report.json
 ```
 
+### Check complexity only
+
+```sh
+symplex scan . --complexity-only
+```
+
+By default, this warns when a function's cyclomatic complexity exceeds 10 or its cognitive complexity exceeds 15. It skips anti-patterns, architecture checks and all other limits. Ordinary scans keep their existing settings.
+
+Override either limit in `symplex.json` or on the command line. For example, to raise the cyclomatic limit to 12 and keep the current cognitive limit, run
+
+```sh
+symplex scan . --complexity-only --rule quality.cyclomatic=12
+```
+
+Use the same flag and limits when writing and comparing a [baseline snapshot](#check-for-regressions-in-ci).
+
 ### Enforce a parameter limit
 
 Use strict mode to fail the gate when a callable has more than four parameters or the scan finds another qualifying warning. For a shared policy, set `rules` to `["quality.parameters=4"]` in `symplex.json` at the scan root. See the [rule reference](docs/specifications/Rules.md).

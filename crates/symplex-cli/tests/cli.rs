@@ -149,6 +149,8 @@ fn invalid_options_and_settings_never_print_scan_results() {
     for args in [
         &["--bad"][..],
         &["--rule", "rust.unwrap=wrong"],
+        &["--complexity-only", "--rule", "rust.unwrap=wrong"],
+        &["--complexity-only", "--complexity-only"],
         &["--format"],
     ] {
         let bad = invoke(root.path(), args);
@@ -172,6 +174,120 @@ fn json_scan(root: &Path, flags: &[&str]) -> Output {
     );
     let _: Value = serde_json::from_slice(&output.stdout).unwrap();
     output
+}
+
+#[test]
+fn complexity_only_reports_violations_above_inclusive_defaults() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    // Five pairs of nested tests score 11 cyclomatic and 15 cognitive.
+    let pairs = "if a { if b {} }".repeat(5);
+    let flat = "if a {}".repeat(9);
+    let deep = "if a { if b { if c { if d { if e {} } } } } if f {}";
+    let source = format!(
+        "fn paths() {{ {pairs} x.unwrap(); }}
+         fn limit() {{ {flat} }}
+         fn depth() {{ {deep} }}"
+    );
+    fs::write(dir.join("lib.rs"), source).unwrap();
+    let normal = invoke(dir, &[]);
+    let normal = String::from_utf8(normal.stdout).unwrap();
+    assert!(normal.contains("rust.unwrap") && !normal.contains("quality."));
+    let flags = ["--complexity-only", "--mode", "strict"];
+    let text = invoke(dir, &flags);
+    assert_eq!(
+        text.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&text.stderr)
+    );
+    let out = String::from_utf8(text.stdout).unwrap();
+    assert!(out.contains("quality.cyclomatic") && out.contains("quality.cognitive"));
+    assert!(!out.contains("rust.unwrap"));
+
+    let result = json_scan(dir, &flags);
+    assert_eq!(result.status.code(), Some(1));
+    let doc: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(doc["summary"]["findings"], 2);
+    let findings = &doc["findings"];
+    assert_eq!(findings[0]["rule"], "quality.cyclomatic");
+    assert_eq!(findings[0]["evidence"]["value"], 11);
+    assert_eq!(findings[0]["evidence"]["limit"], 10);
+    assert_eq!(findings[1]["rule"], "quality.cognitive");
+    assert_eq!(findings[1]["evidence"]["value"], 16);
+    assert_eq!(findings[1]["evidence"]["limit"], 15);
+}
+
+#[test]
+fn complexity_only_respects_overrides_and_excludes_unrelated_rules_from_strict_gates() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let config = r#"{
+        "rules":["quality.cognitive=off","quality.cyclomatic=1",
+                 "quality.parameters=0","architecture.cycle=on"],
+        "severity":["typescript.explicit-any=warning","quality.cyclomatic=info"],
+        "forbid":["a.ts=b.ts"]
+    }"#;
+    write_files(
+        dir,
+        &[
+            (
+                "a.ts",
+                "import './b'; function f(x: any) { if (x) useState(); }",
+            ),
+            ("b.ts", "import './a';"),
+            ("symplex.json", config),
+        ],
+    );
+    let result = json_scan(dir, &["--complexity-only"]);
+    assert!(result.status.success());
+    let doc: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(doc["summary"]["findings"], 1);
+    assert_eq!(doc["findings"][0]["rule"], "quality.cyclomatic");
+    assert_eq!(doc["findings"][0]["severity"], "info");
+    assert_eq!(
+        doc["policy"]["severity"],
+        json!({"quality.cyclomatic":"info"})
+    );
+    let rules = &doc["policy"]["rules"];
+    assert_eq!(rules["quality.cognitive"], Value::Null);
+    assert_eq!(rules["quality.cyclomatic"], 1);
+    assert_eq!(rules["quality.parameters"], Value::Null);
+    assert_eq!(rules["architecture.cycle"], false);
+    assert_eq!(rules["architecture.forbidden-import"], json!([]));
+    assert_eq!(doc["diagnostics"], json!([]));
+    assert_eq!(doc["graph"]["edges"].as_array().unwrap().len(), 2);
+    assert_eq!(doc["files"][0]["metrics"]["callables"][0]["cognitive"], 1);
+
+    let flags = [
+        "--rule",
+        "quality.cyclomatic=2",
+        "--complexity-only",
+        "--rule",
+        "quality.nesting=0",
+        "--mode",
+        "strict",
+    ];
+    let result = json_scan(dir, &flags);
+    assert!(result.status.success());
+    let doc: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(doc["findings"], json!([]));
+    assert_eq!(doc["gate"], "pass");
+}
+
+#[test]
+fn complexity_only_preserves_incomplete_coverage_in_ci() {
+    let root = tempdir().unwrap();
+    write_files(root.path(), &[("bad.rs", "fn broken( {")]);
+    let result = json_scan(
+        root.path(),
+        &["--complexity-only", "--ci", "--mode", "strict"],
+    );
+    assert_eq!(result.status.code(), Some(3));
+    let doc: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(doc["coverage"]["complete"], false);
+    assert!(!doc["diagnostics"].as_array().unwrap().is_empty());
+    assert_eq!(doc["gate"], "unevaluated");
 }
 
 #[test]
@@ -535,6 +651,7 @@ fn help_works_without_a_root_and_never_loads_project_settings() {
                 "--include",
                 "--exclude",
                 "--max-bytes",
+                "--complexity-only",
                 "--rule",
                 "--severity",
                 "--forbid",

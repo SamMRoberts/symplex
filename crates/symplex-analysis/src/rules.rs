@@ -3,7 +3,7 @@ use crate::{
     HookEvidence, LogicalPath, MeasuredAnalysis, ParseError, RuleId, Severity, SourceLocation,
     SpanError, Target, measure_input,
 };
-use symplex_parser::LocalFacts;
+use symplex_parser::{LocalFacts, MetricFacts, ParsedInput, SyntaxFacts};
 
 /// Per-callable inclusive maxima. Each `None` disables that check.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,6 +41,20 @@ impl Default for RuleOptions {
             conditional_state: true,
             placeholder: true,
         }
+    }
+}
+
+impl RuleOptions {
+    pub(crate) fn extract(
+        &self,
+        path: LogicalPath,
+        source: &[u8],
+    ) -> Result<(ParsedInput, SyntaxFacts, MetricFacts, LocalFacts), ParseError> {
+        if self.unwrap || self.explicit_any || self.conditional_state || self.placeholder {
+            return symplex_parser::extract_for_checks(path, source);
+        }
+        let (parsed, facts, metrics) = symplex_parser::extract_with_metrics(path, source)?;
+        Ok((parsed, facts, metrics, LocalFacts::default()))
     }
 }
 
@@ -82,7 +96,7 @@ pub fn check(
     source: &[u8],
     options: &RuleOptions,
 ) -> Result<CheckedAnalysis, ParseError> {
-    let (parsed, facts, syntax, local) = symplex_parser::extract_for_checks(path, source)?;
+    let (parsed, facts, syntax, local) = options.extract(path, source)?;
     let text = str::from_utf8(source).ok();
     let measured = measure_input(parsed, facts, syntax, text)?;
     evaluate(measured, &local, text, options)

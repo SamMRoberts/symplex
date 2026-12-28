@@ -18,6 +18,7 @@ Start with local or CI defaults, apply the optional `symplex.json` in the scan r
 | `include` | `--include GLOB` | Array of file globs. Empty selects all supported files |
 | `exclude` | `--exclude GLOB` | Array of file or directory globs. Exclusion wins, empty by default |
 | `max_bytes` | `--max-bytes N` | Per-file bytes from 1 through 16777216, default 1048576 |
+| — | `--complexity-only` | Check only cyclomatic and cognitive complexity for this invocation |
 | `rules` | `--rule ID=VALUE` | Array of assignments. Use `on` or `off` for syntax checks and cycles. Use an unsigned 64-bit integer or `off` for each inclusive callable maximum |
 | `severity` | `--severity ID=LEVEL` | Array of overrides, `info` or `warning`. Defaults follow the [rule table](Rules.md). Severity alone never enables a rule |
 | `forbid` | `--forbid FROM=TO` | Array of logical path pairs for [forbidden imports](Rules.md#architecture-checks). Empty disables this rule |
@@ -45,6 +46,14 @@ For example, in a repository with `ui` and `db` directories, this configuration 
 ```
 
 Running `symplex scan . --rule quality.parameters=6 --format text` keeps the path filters, cycle check, severity and forbidden boundary, changes the maximum to six and prints text.
+
+### Complexity-only scans
+
+`symplex scan . --complexity-only` sets inclusive defaults of 10 for `quality.cyclomatic` and 15 for `quality.cognitive`. Project settings override these defaults. Explicit `--rule` and `--severity` assignments take precedence regardless of flag order. Use `off` to disable either limit.
+
+Symplex validates all settings, then discards unrelated rules, severity overrides and forbidden imports before analysis. Only the selected complexity violations appear as findings or affect the gate. Coverage, diagnostics, raw JSON measurements and graph data remain available.
+
+Git comparisons apply the same policy to both revisions. A snapshot with a different effective policy is incompatible. Write a new snapshot with matching settings before comparing.
 
 ### Discovery limits
 
