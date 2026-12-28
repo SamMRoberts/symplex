@@ -15,6 +15,10 @@ High-confidence warnings qualify. A review finding requires an explicit `warning
 
 Use `--local` or `--ci` to override automatic detection. `CI=1` or `CI=true` (case insensitive) selects CI. In CI with a nonempty `GITHUB_BASE_REF` and no explicit source, the CLI uses `refs/remotes/origin/<GITHUB_BASE_REF>`. Make that ref and its objects available in the checkout. Elsewhere supply `--git REV` or `--baseline PATH` for a comparison.
 
+### Read a gate result
+
+In a [text report](Reporting.md#terminal-reports-and-help), the first and last lines give the verdict. For example, if a ratcheting comparison finds one unchanged warning and one new qualifying warning, only the new warning carries `[BLOCKING]`. The summary shows two findings and one blocker. A missing baseline instead leaves the gate unevaluated and explains how to supply a comparison source.
+
 ## Compare individual violations
 
 Local runs default to advisory. CI defaults to ratcheting. The table assumes a complete scan and configured blocking findings. The example uses a maximum allowed score of 10.

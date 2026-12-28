@@ -420,11 +420,11 @@ fn enforcement_missing_sources_invalid_settings_and_text_outcomes() {
     assert_eq!(text.status.code(), Some(1));
     let stdout = String::from_utf8(text.stdout).unwrap();
     for fragment in [
-        "snapshot comparison complete",
+        "Snapshot comparison complete",
         "1 added",
-        "gate fail",
+        "QUALITY GATE FAILED",
         "ratcheting",
-        "1/1 analyzed",
+        "1 complete, 0 incomplete, 0 failed",
     ] {
         assert!(stdout.contains(fragment), "{stdout}");
     }
@@ -520,11 +520,33 @@ fn enforcement_text_distinguishes_snapshot_writes_from_comparisons() {
         String::from_utf8(out.stdout).unwrap()
     };
     let written = invoke(&WRITE, 0);
-    assert!(written.contains("snapshot written"));
+    assert!(written.contains("SNAPSHOT WRITTEN"));
     assert!(!written.contains("comparison"));
     let missing = invoke(&["--ci"], 3);
-    assert!(missing.contains("comparison incomplete"));
+    assert!(missing.contains("COMPARISON INCOMPLETE"));
     let strict = invoke(&["--local", "--mode", "strict"], 0);
     assert!(!strict.contains("0 added"));
-    assert!(strict.contains("gate pass"));
+    assert!(strict.contains("Passed (strict)"));
+}
+
+#[test]
+fn text_keeps_the_revision_for_comparisons_and_snapshot_writes() {
+    let root = repository();
+    fs::write(root.path().join("example.ts"), "const x = 0;").unwrap();
+    let head = commit(root.path());
+    for args in [&["--git", "HEAD"], &WRITE] {
+        let result = Command::new(env!("CARGO_BIN_EXE_symplex"))
+            .current_dir(root.path())
+            .args(["scan", ".", "--local"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        let text = String::from_utf8(result.stdout).unwrap();
+        assert!(text.contains(&head), "{text}");
+        if args[0] == "--git" {
+            assert!(text.contains("Git comparison complete"));
+            assert!(text.contains("Prior files 1 complete"));
+        }
+    }
 }

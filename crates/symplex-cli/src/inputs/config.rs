@@ -49,7 +49,7 @@ impl Settings {
         if let Some(bytes) = config {
             repository(bytes)
                 .and_then(|layer| settings.apply(layer))
-                .map_err(|e| format!("symplex.json: {e}"))?;
+                .map_err(|e| format!("symplex.json: {e}. Correct symplex.json and retry."))?;
         }
         let mut flags = flags(args)?;
         settings.ci = match flags.remove("context") {

@@ -1,6 +1,6 @@
 # Symplex development plan
 
-**Current status.** Milestones A through H (A1–H4) are implemented. [Scans](specifications/Reporting.md) and [quality gates](specifications/Quality-Gates.md) are available through the analysis library and CLI. The CLI supports Git revisions, reviewed snapshots, text and versioned JSON output.
+**Current status.** Milestones A through H (A1–H4) and CLI1–CLI5 are implemented. [Scans](specifications/Reporting.md) and [quality gates](specifications/Quality-Gates.md) are available through the analysis library and CLI. The CLI supports Git revisions, reviewed snapshots, text and versioned JSON output.
 
 ## Assign one task
 
@@ -20,6 +20,7 @@ Start with the specified failing test. Run the task's package command and confir
 - [F — Dependency graph and architecture](#f-dependency-graph-and-architecture)
 - [G — Library, CLI, and agent interfaces](#g-library-cli-and-agent-interfaces)
 - [H — Baselines and quality gates](#h-baselines-and-quality-gates)
+- [CLI — Terminal reports and help](#cli-terminal-reports-and-help)
 
 ## A Shared contracts
 
@@ -340,3 +341,15 @@ Start with the specified failing test. Run the task's package command and confir
 - **Test first** Exercise all modes against both sources. Include a target-branch PR, worsening score, invalid config, missing baseline and damaged source locally and in CI mode.
 - **Accept when** CI rejects incomplete evidence independently of violations. Local partial runs expose diagnostics and an unevaluated gate. Status codes match the documented contract.
 - **Verify** `cargo test --locked -p symplex-analysis -p symplex-cli`
+
+## CLI Terminal reports and help
+
+[Report contract](specifications/Reporting.md#terminal-reports-and-help) and [decision 012](decisions/012-Terminal-Reports.md). The CLI owns these tasks. Verify each with `cargo test --locked -p symplex-cli` and the [workspace checks](Testing-Strategy.md).
+
+| Task | Requires | Test first and accept when |
+| --- | --- | --- |
+| CLI1 — Terminal styles | G3, G4 | Check each output stream separately. Labels stay readable with color disabled or output redirected. |
+| CLI2 — Verdicts | CLI1, H4 | Compare the first and last lines for empty, partial, failed and complete scans, comparisons and writes. Keep gate decisions distinct from coverage. |
+| CLI3 — File groups | CLI2 | Compare ordered findings with the library and JSON. Every finding appears once and only blockers carry a marker. |
+| CLI4 — Help and errors | CLI1, CLI2 | Exercise both help forms before discovery. Invalid commands retain exit 2 and give a correction. |
+| CLI5 — Verification and documentation | CLI1–CLI4 | Review long and narrow reports, escaped paths, JSON stability, examples and migration guidance. |
