@@ -15,7 +15,7 @@ fn report(name: &str, source: &str, policy: &ScanPolicy) -> Report {
 
 fn metric(name: &str, count: usize) -> String {
     let params = (0..count)
-        .map(|i| format!("x{i}: i32"))
+        .map(|i| format!("_x{i}: i32"))
         .collect::<Vec<_>>()
         .join(",");
     format!("fn {name}({params}) {{}}")
@@ -76,6 +76,7 @@ fn comparison_matches_repeated_calls_by_evidence_and_detects_ambiguity() {
     policy
         .severity
         .insert(ScanRule::Local(RuleId::Unwrap), Severity::Warning);
+    policy.local.potentially_unused = false;
     let check = |text: &str| report("src/f.rs", text, &policy);
     let before = check("fn f() { x.unwrap(); y.unwrap(); }");
     let moved = check("\nfn f() {\n y.unwrap();\n x.unwrap(); }");
@@ -104,7 +105,7 @@ fn gate_severity_increases_ratchet_and_review_is_advisory_by_default() {
     let policy = ScanPolicy::default();
     let review = report("lib.rs", "fn f(){todo!()}", &policy);
     assert_eq!(review.evaluate(Strict, None).unwrap().decision, Pass);
-    let src = "function f(x:any) {}";
+    let src = "function f(x:any) {useIt(x)}";
     let current = report("a.ts", src, &policy);
     let mut prior_policy = policy;
     prior_policy
@@ -145,6 +146,8 @@ fn gate_incomplete_or_incompatible_evidence_cannot_pass() {
 fn comparison_separates_anonymous_metrics_from_the_named_parent() {
     let mut policy = ScanPolicy::default();
     policy.local.limits.parameters = Some(0);
+    policy.local.unused_parameter = false;
+    policy.local.potentially_unused = false;
     let before = report("lib.rs", "fn f(x:X) { let read = || 1; }", &policy);
     let now = report("lib.rs", "fn f() { let read = |x:X| 1; }", &policy);
     let changed = now.compare(&before, Ratcheting).unwrap();
@@ -156,8 +159,8 @@ fn comparison_separates_anonymous_metrics_from_the_named_parent() {
 #[test]
 fn comparison_repeated_annotations_follow_bindings_across_reordering() {
     let check = |text: &str| report("f.ts", text, &ScanPolicy::default());
-    let before = check("function run(a:any,b:any) {}");
-    let after = check("\nfunction run(b:any,c:any) {}");
+    let before = check("function run(a:any,b:any) {useIt(a,b)}");
+    let after = check("\nfunction run(b:any,c:any) {useIt(b,c)}");
     let result = after.compare(&before, Ratcheting).unwrap();
     assert_eq!(result.added, [1]);
     assert_eq!(result.removed, [0]);

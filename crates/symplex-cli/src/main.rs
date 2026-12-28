@@ -1,4 +1,5 @@
 //! Local and CI scans, baseline operations and version reporting.
+mod diagnostic;
 mod help;
 mod inputs;
 mod json;

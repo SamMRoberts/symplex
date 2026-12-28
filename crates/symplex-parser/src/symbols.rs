@@ -32,6 +32,7 @@ pub struct SyntaxFacts {
 
 #[derive(Clone, Copy)]
 struct Context {
+    control: crate::additional::Scope,
     scope: Option<ByteSpan>,
     non_reference: Option<ByteSpan>,
     lexical: ByteSpan,
@@ -43,6 +44,28 @@ struct Context {
 }
 
 impl Context {
+    fn observe(
+        &mut self,
+        node: Node<'_>,
+        source: &str,
+        language: Language,
+        local: Option<&mut LocalFacts>,
+    ) -> Result<(), SpanError> {
+        if language != Language::Rust {
+            self.branch = jsx::branch(node, source)?.or(self.branch);
+        }
+        let Some(facts) = local else { return Ok(()) };
+        if language != Language::Rust {
+            self.annotation_facts(node, source, facts)?;
+        } else if !self.in_test {
+            self.in_test = local::test_scope(node, source)?;
+        }
+        facts
+            .additional
+            .observe(node, source, &mut self.control, self.in_test)?;
+        facts.observe(node, source, language, self.caller, self.in_test)
+    }
+
     fn enter_scope(mut self, node: Node<'_>, source: &str) -> Result<Option<Self>, SpanError> {
         match node.kind() {
             "variable_declaration" => self.lexical = self.function_scope,
@@ -117,6 +140,7 @@ impl SyntaxFacts {
         let mut parents = Vec::new();
         let file = checked_span(root, source)?;
         let mut context = Context {
+            control: Default::default(),
             lexical: file,
             function_scope: file,
             scope: None,
@@ -157,14 +181,7 @@ impl SyntaxFacts {
         mut context: Context,
         mut local: Option<&mut LocalFacts>,
     ) -> Result<Option<Context>, SpanError> {
-        if language != Language::Rust {
-            context.branch = jsx::branch(node, source)?.or(context.branch);
-            if let Some(facts) = local.as_deref_mut() {
-                context.annotation_facts(node, source, facts)?;
-            }
-        } else if local.is_some() && !context.in_test {
-            context.in_test = local::test_scope(node, source)?;
-        }
+        context.observe(node, source, language, local.as_deref_mut())?;
         if let Some(kind) = kind(node, language) {
             if node.has_error() && !reliable_header(node, kind) {
                 return Ok(None);

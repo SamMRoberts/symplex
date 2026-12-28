@@ -20,16 +20,18 @@ pub enum ScanInput<'a> {
     TooLarge,
 }
 
-/// Stable rule identities across local and graph checks.
+/// Stable rule identities across local, graph and repository checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ScanRule {
     Local(RuleId),
     Architecture(ArchitectureRule),
+    Duplication,
 }
 
 impl ScanRule {
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Duplication => "quality.duplication",
             Self::Local(rule) => rule.as_str(),
             Self::Architecture(rule) => rule.as_str(),
         }
@@ -40,6 +42,8 @@ impl ScanRule {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScanPolicy {
     pub local: RuleOptions,
+    /// Minimum number of tokens per copy. None disables repository indexing.
+    pub duplication: Option<std::num::NonZeroU64>,
     pub architecture: ArchitecturePolicy,
     pub severity: BTreeMap<ScanRule, Severity>,
 }
@@ -48,6 +52,7 @@ pub struct ScanPolicy {
 pub enum ScanEvidence {
     Local(Evidence),
     Edge(DependencyEdge),
+    Duplicate { tokens: usize, peer: SourceLocation },
 }
 
 /// One ordered finding, including effective severity and all supporting facts.
@@ -137,39 +142,59 @@ pub fn scan<'a>(
             .filter_map(|(path, input)| (!matches!(input, ScanInput::Excluded)).then_some(path)),
     );
     let mut results = Results::default();
+    let mut duplicates = policy.duplication.map(crate::duplication::Index::new);
     for (path, input) in &inputs {
-        match process(path, *input, &policy.local, &mut builder) {
+        match process(
+            path,
+            *input,
+            &policy.local,
+            &mut builder,
+            duplicates.as_mut().filter(|d| d.active()),
+        ) {
             Ok(checked) => results.add(checked, *input),
             Err(record) => results.records.push(record),
         }
     }
-    let Results {
-        records,
-        files,
-        mut findings,
-        mut diagnostics,
-    } = results;
-    let coverage = Coverage::new(records)?;
-    diagnostics.extend(coverage.diagnostics().map(|(p, d)| (p.clone(), *d)));
-    diagnostics.sort_unstable();
-    let nodes = coverage
-        .inputs()
-        .iter()
-        .filter(|r| r.status != InputStatus::Excluded);
-    let graph = builder.finish(Coverage::new(nodes.cloned())?);
-    apply_policy(&graph, policy, &mut findings);
-    Ok(Report {
-        schema_version: REPORT_VERSION,
-        policy: policy.clone(),
-        summary: Summary::new(&coverage, findings.len()),
-        files,
-        graph,
-        coverage,
-        findings,
-        diagnostics,
-        comparison: ComparisonStatus::NotRequested,
-        gate: GateStatus::Unevaluated,
-    })
+    if let Some(index) = duplicates {
+        results.finish_duplicates(index);
+    }
+    results.finish(builder, policy)
+}
+
+impl Results {
+    fn finish(
+        self,
+        builder: graph::Builder<'_>,
+        policy: &ScanPolicy,
+    ) -> Result<Report, DuplicateInput> {
+        let Results {
+            records,
+            files,
+            mut findings,
+            mut diagnostics,
+        } = self;
+        let coverage = Coverage::new(records)?;
+        diagnostics.extend(coverage.diagnostics().map(|(p, d)| (p.clone(), *d)));
+        diagnostics.sort_unstable();
+        let nodes = coverage
+            .inputs()
+            .iter()
+            .filter(|r| r.status != InputStatus::Excluded);
+        let graph = builder.finish(Coverage::new(nodes.cloned())?);
+        apply_policy(&graph, policy, &mut findings);
+        Ok(Report {
+            schema_version: REPORT_VERSION,
+            policy: policy.clone(),
+            summary: Summary::new(&coverage, findings.len()),
+            files,
+            graph,
+            coverage,
+            findings,
+            diagnostics,
+            comparison: ComparisonStatus::NotRequested,
+            gate: GateStatus::Unevaluated,
+        })
+    }
 }
 
 #[derive(Default)]
@@ -181,6 +206,31 @@ struct Results {
 }
 
 impl Results {
+    fn finish_duplicates(&mut self, index: crate::duplication::Index<'_>) {
+        match index.finish() {
+            Ok(findings) => self.findings.extend(findings),
+            Err(path) => {
+                let mark = |input: &mut InputCoverage| {
+                    input.status = InputStatus::Incomplete;
+                    input.diagnostics.push(Diagnostic {
+                        span: None,
+                        code: DiagnosticCode::DuplicationLimit,
+                    });
+                };
+                if let Some(record) = self.records.iter_mut().find(|r| r.path == path) {
+                    mark(record);
+                }
+                if let Some(file) = self
+                    .files
+                    .iter_mut()
+                    .find(|f| f.analysis.coverage.path == path)
+                {
+                    mark(&mut file.analysis.coverage);
+                }
+            }
+        }
+    }
+
     fn add(&mut self, checked: CheckedAnalysis, input_bytes: ScanInput) {
         let input = &checked.measured.analysis.coverage;
         self.records.push(input.clone());
@@ -210,15 +260,12 @@ impl Results {
 }
 
 fn apply_policy(graph: &DependencyGraph, policy: &ScanPolicy, findings: &mut Vec<ScanFinding>) {
-    let architecture = &policy.architecture;
-    if architecture.cycles || !architecture.forbidden.is_empty() {
-        findings.extend(
-            graph
-                .check_architecture(architecture)
-                .into_iter()
-                .map(ScanFinding::from),
-        );
-    }
+    findings.extend(
+        graph
+            .check_architecture(&policy.architecture)
+            .into_iter()
+            .map(ScanFinding::from),
+    );
     for f in findings.iter_mut() {
         if let Some(&severity) = policy.severity.get(&f.rule) {
             f.severity = severity;
@@ -233,11 +280,12 @@ fn apply_policy(graph: &DependencyGraph, policy: &ScanPolicy, findings: &mut Vec
     });
 }
 
-fn process(
+fn process<'a>(
     path: &LogicalPath,
-    input: ScanInput<'_>,
+    input: ScanInput<'a>,
     options: &RuleOptions,
     builder: &mut graph::Builder<'_>,
+    index: Option<&mut crate::duplication::Index<'a>>,
 ) -> Result<CheckedAnalysis, InputCoverage> {
     let code = match input {
         ScanInput::Excluded => {
@@ -249,7 +297,7 @@ fn process(
         }
         ScanInput::Unreadable => DiagnosticCode::Unreadable,
         ScanInput::TooLarge => DiagnosticCode::TooLarge,
-        ScanInput::Source(bytes) => match analyze_file(path, bytes, options, builder) {
+        ScanInput::Source(bytes) => match analyze_file(path, bytes, options, builder, index) {
             Ok(checked) => return Ok(checked),
             Err(error) => failure(error),
         },
@@ -272,19 +320,26 @@ fn failure(error: ParseError) -> DiagnosticCode {
     }
 }
 
-fn analyze_file(
+fn analyze_file<'a>(
     path: &LogicalPath,
-    bytes: &[u8],
+    bytes: &'a [u8],
     options: &RuleOptions,
     builder: &mut graph::Builder<'_>,
+    index: Option<&mut crate::duplication::Index<'a>>,
 ) -> Result<CheckedAnalysis, ParseError> {
-    let (parsed, facts, syntax, local) = options.extract(path.clone(), bytes)?;
+    let (mut parsed, facts, syntax, mut local) =
+        options.extract(path.clone(), bytes, index.is_some())?;
     let text = str::from_utf8(bytes).ok();
     if let Some(text) = text {
         builder.observe(&parsed, text, &facts, &syntax.tokens)?;
     }
+    let tokens = local.duplicates.take().map(|d| (syntax.tokens.clone(), d));
+    let identifiers = std::mem::take(&mut parsed.identifiers);
     let measured = measure_input(parsed, facts, syntax, text)?;
-    rules::evaluate(measured, &local, text, options)
+    if let (Some(index), Some(text), Some((tokens, blocks))) = (index, text, tokens) {
+        index.observe(&measured.analysis, text, tokens, blocks);
+    }
+    rules::evaluate(measured, &local, text, options, &identifiers)
 }
 
 impl Summary {

@@ -1,0 +1,134 @@
+{
+  "checksum": "ef225695bb78901408d90b2597c3841db7e6f7515eee8ccb29a5346fa7fadb1c",
+  "complete": true,
+  "findings": [
+    {
+      "fingerprint": "8390950cda856a1a30f107fd8348056934a16d9529d35f64c4e46780f2837549",
+      "path": "a.rs",
+      "rule": "quality.cognitive",
+      "severity": "warning",
+      "value": 2
+    },
+    {
+      "fingerprint": "8390950cda856a1a30f107fd8348056934a16d9529d35f64c4e46780f2837549",
+      "path": "a.rs",
+      "rule": "quality.cyclomatic",
+      "severity": "warning",
+      "value": 3
+    },
+    {
+      "fingerprint": "8390950cda856a1a30f107fd8348056934a16d9529d35f64c4e46780f2837549",
+      "path": "a.rs",
+      "rule": "quality.logical-operators",
+      "severity": "warning",
+      "value": 1
+    },
+    {
+      "fingerprint": "8390950cda856a1a30f107fd8348056934a16d9529d35f64c4e46780f2837549",
+      "path": "a.rs",
+      "rule": "quality.nesting",
+      "severity": "warning",
+      "value": 1
+    },
+    {
+      "fingerprint": "8390950cda856a1a30f107fd8348056934a16d9529d35f64c4e46780f2837549",
+      "path": "a.rs",
+      "rule": "quality.parameters",
+      "severity": "warning",
+      "value": 2
+    },
+    {
+      "fingerprint": "8390950cda856a1a30f107fd8348056934a16d9529d35f64c4e46780f2837549",
+      "path": "a.rs",
+      "rule": "quality.physical-lines",
+      "severity": "warning",
+      "value": 3
+    },
+    {
+      "fingerprint": "eb90d14f6023fc241c375428881dc5501488f2e3ae1482b1ebaec073d162da2d",
+      "path": "a.rs",
+      "rule": "rust.unwrap",
+      "severity": "info",
+      "value": null
+    },
+    {
+      "fingerprint": "12a28ca30bd6ec267ce09f86bbaa68b5b28eaaec8b5a42443b5ac2d66fba57d4",
+      "path": "a.rs",
+      "rule": "rust.placeholder",
+      "severity": "warning",
+      "value": null
+    },
+    {
+      "fingerprint": "0604cccdb3a722294243810de40fe92dffd0e2414d512b13692adb39f7e7af5d",
+      "path": "b.ts",
+      "rule": "architecture.cycle",
+      "severity": "warning",
+      "value": null
+    },
+    {
+      "fingerprint": "0604cccdb3a722294243810de40fe92dffd0e2414d512b13692adb39f7e7af5d",
+      "path": "b.ts",
+      "rule": "architecture.forbidden-import",
+      "severity": "warning",
+      "value": null
+    },
+    {
+      "fingerprint": "0742d6db19cfed9d218152083a6d5c4a8a7fd31d8e8dd367d68cb3dc76fe391a",
+      "path": "b.ts",
+      "rule": "typescript.explicit-any",
+      "severity": "warning",
+      "value": null
+    },
+    {
+      "fingerprint": "ded2f7f761b76f9c30486fd9f691b40d810bc23774a5438361dbb362ce039f63",
+      "path": "c.tsx",
+      "rule": "architecture.cycle",
+      "severity": "warning",
+      "value": null
+    },
+    {
+      "fingerprint": "bd37302999015d295129109f958f4a42074493fb680d61b6959fcb1fd356d487",
+      "path": "c.tsx",
+      "rule": "quality.nesting",
+      "severity": "warning",
+      "value": 1
+    },
+    {
+      "fingerprint": "65741747325f1004f4d40ee56df3f779430fd108cf55e46948b64c52fbfcfb32",
+      "path": "c.tsx",
+      "rule": "react.conditional-state",
+      "severity": "warning",
+      "value": null
+    }
+  ],
+  "policy": {
+    "exclude": [],
+    "graph_version": 1,
+    "include": [],
+    "max_bytes": 1048576,
+    "measurement_version": 1,
+    "rules": {
+      "architecture.cycle": true,
+      "architecture.forbidden-import": [
+        {
+          "from": "b.ts",
+          "to": "c.tsx"
+        }
+      ],
+      "quality.cognitive": 1,
+      "quality.cyclomatic": 2,
+      "quality.logical-operators": 0,
+      "quality.nesting": 0,
+      "quality.parameters": 1,
+      "quality.physical-lines": 2,
+      "react.conditional-state": true,
+      "rust.placeholder": true,
+      "rust.unwrap": true,
+      "typescript.explicit-any": true
+    },
+    "severity": {}
+  },
+  "report_version": 1,
+  "revision": null,
+  "snapshot_version": 1
+}

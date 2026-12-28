@@ -39,7 +39,10 @@ fn forbidden_directions_use_path_components_and_only_confirmed_edges() {
     assert_eq!(graph_one.external().len(), 1);
     assert!(
         graph_one
-            .check_architecture(&ArchitecturePolicy::default())
+            .check_architecture(&ArchitecturePolicy {
+                cycles: false,
+                ..Default::default()
+            })
             .is_empty()
     );
     let mut policy = ArchitecturePolicy {

@@ -37,7 +37,7 @@ fn snapshot_round_trip_is_deterministic_and_comparison_never_writes() {
     let dir = root.path();
     let file = dir.join("review.json");
     let src = dir.join("ui.ts");
-    fs::write(&src, "function SECRET(x:any) {}").unwrap();
+    fs::write(&src, "function SECRET(x:any) {return x}").unwrap();
     document(run(dir, &WRITE), 0);
     let bytes = fs::read(&file).unwrap();
     let snapshot: Value = serde_json::from_slice(&bytes).unwrap();
@@ -49,7 +49,7 @@ fn snapshot_round_trip_is_deterministic_and_comparison_never_writes() {
     let same = document(run(dir, &READ), 0);
     assert_eq!(same["comparison"], "complete");
     assert_eq!(same["changes"]["added"], json!([]));
-    fs::write(&src, "function different(x:any) {}").unwrap();
+    fs::write(&src, "function different(x:any) {return x}").unwrap();
     let changed = document(run(dir, &READ), 0);
     assert_eq!(changed["changes"]["added"], json!([0]));
     assert_eq!(changed["changes"]["removed"], json!([0]));
@@ -221,19 +221,19 @@ fn git_pins_revision_and_preserves_head_index_and_dirty_source() {
     let root = repository();
     let dir = root.path();
     let src = dir.join("a file.ts");
-    fs::write(&src, "function f(x:any) {}").unwrap();
+    fs::write(&src, "function f(x:any) {return x}").unwrap();
     fs::write(
         dir.join("symplex.json"),
         r#"{"rules":["typescript.explicit-any=off"]}"#,
     )
     .unwrap();
     let first = commit(dir);
-    fs::write(&src, "function f(x:string) {}").unwrap();
+    fs::write(&src, "function f(x:string) {return x}").unwrap();
     fs::write(dir.join("symplex.json"), "{}").unwrap();
     let head = commit(dir);
     fs::write(&src, "function staged() {}").unwrap();
     git(dir, &["add", "."]);
-    let dirty = "\nfunction f(x:any) {} function g(y:any) {}";
+    let dirty = "\nfunction f(x:any) {return x} function g(y:any) {return y}";
     fs::write(&src, dirty).unwrap();
     let index = fs::read(dir.join(".git/index")).unwrap();
     let prior = document(run(dir, &["--git", "HEAD~1"]), 0);
@@ -317,7 +317,7 @@ fn enforcement_all_modes_distinguish_a_worse_score_from_a_new_violation() {
     fs::write(&code, "fn f(x:X){}").unwrap();
     fs::write(
         dir.join("symplex.json"),
-        r#"{"rules":["quality.parameters=0"]}"#,
+        r#"{"rules":["quality.parameters=0","quality.potentially-unused=off","quality.unused-parameter=off"]}"#,
     )
     .unwrap();
     commit(dir);
@@ -573,4 +573,464 @@ fn text_keeps_the_revision_for_comparisons_and_snapshot_writes() {
             assert!(text.contains("Prior files 1 complete"));
         }
     }
+}
+
+// Captured before the registry migration. Keep the original checksum and fingerprints.
+#[test]
+fn all_builtin_rules_remain_compatible_with_pre_registry_snapshot() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let original = include_bytes!("fixtures/pre_registry.json");
+    fs::write(dir.join("review.json"), original).unwrap();
+    fs::write(
+        dir.join("a.rs"),
+        "fn f(x: X, y: Y) {\n if x && y { x.unwrap(); }\n}\nfn stub() { todo!() }",
+    )
+    .unwrap();
+    fs::write(dir.join("b.ts"), "import './c'; let x: any;").unwrap();
+    fs::write(
+        dir.join("c.tsx"),
+        "import './b'; import { useState } from 'react'; \
+         function View() { if (x) useState(); return <div/> }",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("symplex.json"),
+        json!({
+            "rules":["quality.cognitive=1","quality.cyclomatic=2","quality.nesting=0",
+                "quality.logical-operators=0","quality.parameters=1","quality.physical-lines=2",
+                "architecture.cycle=on","quality.unreachable=off","quality.empty-handler=off",
+                "quality.global-mutable-state=off","quality.self-assignment=off","quality.empty-branch=off","quality.redundant-conditional=off","quality.unused-parameter=off","quality.duplicate-key=off","quality.return-in-finally=off","quality.throw-in-finally=off","quality.hardcoded-credentials=off","quality.blocking-async=off","quality.unbounded-recursion=off","quality.potentially-unused=off"],
+            "forbid":["b.ts=c.tsx"]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let report = document(run(dir, &READ), 0);
+    assert_eq!(report["comparison"], "complete");
+    assert_eq!(report["changes"]["added"], json!([]));
+    assert_eq!(report["changes"]["removed"], json!([]));
+    assert_eq!(report["summary"]["findings"], 14);
+    for setting in ["quality.empty-handler=on", "rust.unwrap=off"] {
+        let args = ["--rule", setting, "--baseline", "review.json"];
+        let stale = document(run(dir, &args), 3);
+        assert_eq!(stale["comparison_error"], "incompatible_snapshot");
+        assert_eq!(fs::read(dir.join("review.json")).unwrap(), original);
+    }
+    document(run(dir, &WRITE), 0);
+    assert_eq!(fs::read(dir.join("review.json")).unwrap(), original);
+}
+
+#[test]
+fn default_checks_and_review_promotion_respect_overrides() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(
+        dir.join("a.ts"),
+        "export let a=0; try{}catch{} export function f(){ return; lost(); }",
+    )
+    .unwrap();
+    let doc = document(run(dir, &["--mode", "strict"]), 1);
+    assert_eq!(doc["summary"]["findings"], 3);
+    for id in ["quality.empty-handler", "quality.global-mutable-state"] {
+        let off = "quality.unreachable=off";
+        document(run(dir, &["--mode", "strict", "--rule", off]), 0);
+        document(
+            run(
+                dir,
+                &[
+                    "--mode",
+                    "strict",
+                    "--rule",
+                    off,
+                    "--severity",
+                    &format!("{id}=warning"),
+                ],
+            ),
+            1,
+        );
+    }
+    let only = document(run(dir, &["--complexity-only"]), 0);
+    assert_eq!(only["summary"]["findings"], 0);
+}
+
+fn matches_for(source: &str, rule: &str) -> Vec<Value> {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(dir.join("file.tsx"), source).unwrap();
+    let doc = document(run(dir, &["--mode", "strict", "--rule", rule]), 0);
+    let id = rule.split_once('=').unwrap().0;
+    doc["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["rule"] == id)
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn god_class_requires_both_limits_and_only_direct_methods() {
+    for (count, score, want) in [(20, 51, 0), (21, 50, 0), (21, 51, 1)] {
+        let mut class = String::from("export class Big {");
+        for i in 0..count {
+            let decisions = (score - count + i) / count;
+            class.push_str(&format!(
+                "m{i}(){{ {} run(()=>{{if(x)f();}}); }}",
+                "if(x)f();".repeat(decisions)
+            ));
+        }
+        class.push('}');
+        let hits = matches_for(&class, "quality.god-class=on");
+        assert_eq!(hits.len(), want);
+        if want > 0 {
+            assert_eq!(hits[0]["evidence"]["methods"], 21);
+            assert_eq!(hits[0]["evidence"]["complexity"], 51);
+            assert_eq!(hits[0]["confidence"], "review");
+        }
+    }
+    assert_eq!(
+        matches_for("class A {a(){} b(){if(x)f()}}", "quality.god-class=1,2").len(),
+        1
+    );
+}
+
+#[test]
+fn magic_groups_hide_literal_contents_and_ignore_nonlogic_sites() {
+    let source = r#"export function f(x:string){
+        if(x==="SECRET") call(42,1); if(x==="SECRET") call(42,0); if(x==="SECRET") call(42,0);
+        if(x==="SECRET") call("42",0); console.log("message","message","message");
+        const STATUS=42; return <p>message</p>;
+    }"#;
+    let hits = matches_for(source, "quality.magic-values=on");
+    assert_eq!(hits.len(), 2);
+    for (i, n) in [4, 3].into_iter().enumerate() {
+        assert_eq!(
+            hits[i]["evidence"]["locations"].as_array().unwrap().len(),
+            n
+        );
+        assert_eq!(hits[i]["evidence"]["count"], n);
+        assert!(!hits[i].to_string().contains("SECRET"));
+    }
+    assert_eq!(matches_for(source, "quality.magic-values=4").len(), 1);
+    assert!(matches_for("call(88,88);", "quality.magic-values=on").is_empty());
+}
+
+#[test]
+fn optional_settings_are_checked_and_round_trip() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    for bad in [
+        "quality.magic-values=0",
+        "quality.god-class=1",
+        "quality.god-class=2,3,4",
+        "quality.duplication=0",
+    ] {
+        assert_eq!(run(dir, &["--rule", bad]).status.code(), Some(2));
+    }
+    fs::write(
+        dir.join("symplex.json"),
+        r#"{"rules":["quality.god-class=1,2","quality.magic-values=2","quality.duplication=on"]}"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("a.rs"),
+        "struct A; impl A{fn f(){foo(42);} fn g(){if x {foo(42);}}} impl A {fn h(){}}",
+    )
+    .unwrap();
+    let doc = document(run(dir, &WRITE), 0);
+    assert_eq!(doc["summary"]["findings"], 2);
+    document(run(dir, &READ), 0);
+    for setting in [
+        "quality.god-class=1,3",
+        "quality.god-class=2,2",
+        "quality.magic-values=3",
+        "quality.duplication=51",
+    ] {
+        let stale = document(
+            run(dir, &["--rule", setting, "--baseline", "review.json"]),
+            3,
+        );
+        assert_eq!(stale["comparison_error"], "incompatible_snapshot");
+    }
+}
+
+fn copies(dir: &Path, setting: &str) -> Vec<Value> {
+    let doc = document(run(dir, &["--rule", setting]), 0);
+    doc["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["rule"] == "quality.duplication")
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn structural_duplication_counts_complete_token_runs() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let a = dir.join("a.ts");
+    let b = dir.join("b.tsx");
+    // Each call contributes five tokens. An expression statement can contribute four or six.
+    for (suffix, n) in [("run();", 49), ("run(4);", 50), ("run(-4);", 51)] {
+        fs::write(
+            &a,
+            format!(
+                "export function a(x){{ {} {suffix} }}",
+                "useIt(x);".repeat(9)
+            ),
+        )
+        .unwrap();
+        fs::write(
+            &b,
+            format!(
+                "export function b(y){{ start(); /*gap*/ {} {suffix} end(); }}",
+                "useIt(y);".repeat(9)
+            ),
+        )
+        .unwrap();
+        let hits = copies(dir, "quality.duplication=on");
+        assert_eq!(hits.len(), if n < 50 { 0 } else { 2 });
+        if n >= 50 {
+            assert_eq!(hits[0]["evidence"]["tokens"], n);
+        }
+    }
+}
+
+#[test]
+fn structural_duplication_respects_bindings_and_language() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let a = dir.join("a.ts");
+    let b = dir.join("b.tsx");
+    fs::write(&a, "export function a(x){let total=x+x; show(total,42);}").unwrap();
+    for body in [
+        "let sum=p+q; show(sum,42);",
+        "let sum=p+p; show(sum,43);",
+        "let sum=p+p; log(sum,42);",
+    ] {
+        fs::write(&b, format!("export function b(p,q){{ {body} }}")).unwrap();
+        assert!(copies(dir, "quality.duplication=14").is_empty());
+    }
+    fs::write(&b, "export function b(p,q){let sum=p+p; show(sum,42);}").unwrap();
+    fs::write(
+        dir.join("other.rs"),
+        "fn r(x:X){let total=x+x; show(total,42);}",
+    )
+    .unwrap();
+    let hits = copies(dir, "quality.duplication=14");
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0]["evidence"]["tokens"], 14);
+    document(
+        run(
+            dir,
+            &[
+                "--rule",
+                "quality.duplication=14",
+                "--mode",
+                "strict",
+                "--severity",
+                "quality.duplication=warning",
+            ],
+        ),
+        1,
+    );
+    let excluded = document(
+        run(
+            dir,
+            &["--rule", "quality.duplication=14", "--exclude", "b.tsx"],
+        ),
+        0,
+    );
+    assert_eq!(excluded["summary"]["findings"], 1); // private Rust function only
+}
+
+#[test]
+fn copies_are_stable_per_owner_after_a_third_copy_and_line_shifts() {
+    let root = repository();
+    let dir = root.path();
+    let code = "pub fn f(x:i32){let total=x*3;} pub fn g(y:i32){let n=y*3;}";
+    fs::write(dir.join("code.rs"), code).unwrap();
+    fs::write(
+        dir.join("symplex.json"),
+        r#"{"rules":["quality.duplication=7","quality.potentially-unused=off"]}"#,
+    )
+    .unwrap();
+    commit(dir);
+    let doc = document(run(dir, &WRITE), 0);
+    assert_eq!(doc["summary"]["findings"], 2);
+    fs::write(dir.join("code.rs"), format!("\n\n{code}")).unwrap();
+    fs::write(dir.join("a.rs"), "pub fn h(z:i32){let j=z*3;}").unwrap();
+    for source in [READ, ["--git", "HEAD"]] {
+        let changed = document(run(dir, &source), 0);
+        assert_eq!(changed["changes"]["added"], json!([0]));
+        assert_eq!(changed["changes"]["removed"], json!([]));
+        assert_eq!(changed["summary"]["findings"], 3);
+    }
+}
+
+#[test]
+fn snapshots_reject_impossible_severity_and_missing_original_rules() {
+    use sha2::{Digest, Sha256};
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(dir.join("a.ts"), "try{}catch{}").unwrap();
+    document(run(dir, &WRITE), 0);
+    let path = dir.join("review.json");
+    let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for error in ["invalid_snapshot", "incompatible_snapshot"] {
+        let mut bad = saved.clone();
+        bad.as_object_mut().unwrap().remove("checksum");
+        if error == "invalid_snapshot" {
+            bad["findings"][0]["severity"] = json!("warning");
+        } else {
+            bad["policy"]["rules"]
+                .as_object_mut()
+                .unwrap()
+                .remove("quality.parameters");
+        }
+        let mut checksum = String::new();
+        use std::fmt::Write;
+        for byte in Sha256::digest(bad.to_string().as_bytes()) {
+            write!(checksum, "{byte:02x}").unwrap();
+        }
+        bad["checksum"] = json!(checksum);
+        fs::write(&path, bad.to_string()).unwrap();
+        let result = document(run(dir, &READ), 3);
+        assert_eq!(result["comparison_error"], error);
+        assert_eq!(fs::read_to_string(&path).unwrap(), bad.to_string());
+    }
+}
+
+#[test]
+fn duplication_exhaustion_cannot_overwrite_a_reviewed_baseline() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(
+        dir.join("symplex.json"),
+        r#"{"rules":["quality.duplication=4"]}"#,
+    )
+    .unwrap();
+    document(run(dir, &WRITE), 0);
+    let path = dir.join("review.json");
+    let saved = fs::read(&path).unwrap();
+    fs::write(
+        dir.join("a.rs"),
+        format!("pub fn f(){{ {} }}", "run();".repeat(3000)),
+    )
+    .unwrap();
+    let failed = document(run(dir, &WRITE), 3);
+    assert_eq!(failed["coverage"]["complete"], false);
+    assert_eq!(failed["diagnostics"][0]["code"], "duplication_limit");
+    assert_eq!(fs::read(&path).unwrap(), saved);
+    document(run(dir, &["--ci", "--mode", "strict"]), 3);
+    document(
+        run(
+            dir,
+            &[
+                "--ci",
+                "--mode",
+                "strict",
+                "--rule",
+                "quality.duplication=off",
+            ],
+        ),
+        0,
+    );
+}
+
+#[test]
+fn additional_defaults_and_credential_privacy() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let code = |marker: &str| {
+        fs::write(
+            dir.join("test.ts"),
+            format!("export function f(x:number){{x=x;}} export const password='{marker}';"),
+        )
+        .unwrap()
+    };
+    code("synthetic_marker_123");
+    let doc = document(run(dir, &["--mode", "strict"]), 1);
+    assert_eq!(doc["summary"]["findings"], 2);
+    assert!(!doc.to_string().contains("synthetic_marker"));
+    document(
+        run(
+            dir,
+            &["--mode", "strict", "--rule", "quality.self-assignment=off"],
+        ),
+        0,
+    );
+    document(
+        run(
+            dir,
+            &[
+                "--mode",
+                "strict",
+                "--rule",
+                "quality.self-assignment=off",
+                "--severity",
+                "quality.hardcoded-credentials=warning",
+            ],
+        ),
+        1,
+    );
+    document(run(dir, &WRITE), 0);
+    assert!(
+        !fs::read_to_string(dir.join("review.json"))
+            .unwrap()
+            .contains("synthetic_marker")
+    );
+    code("synthetic_second_marker_456");
+    let same = document(run(dir, &READ), 0);
+    assert_eq!(same["changes"]["added"], json!([]));
+    assert_eq!(same["changes"]["removed"], json!([]));
+}
+
+#[test]
+fn complexity_only_suppresses_additional_defaults_and_maxima() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(dir.join("x.ts"), "function f(x:number){x=x;return x}").unwrap();
+    let only = document(
+        run(dir, &["--complexity-only", "--rule", "quality.returns=0"]),
+        0,
+    );
+    assert_eq!(only["summary"]["findings"], 0);
+}
+
+#[test]
+fn new_limits_support_on_and_explicit_promotion() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(
+        dir.join("test.ts"),
+        "export function f(){if(a)return;if(b)return;if(c)return;if(d)return;if(e)return;return;}",
+    )
+    .unwrap();
+    for (id, limit) in [
+        ("returns", 5),
+        ("cases", 10),
+        ("instance-fields", 10),
+        ("public-members", 20),
+        ("loop-nesting", 3),
+    ] {
+        let key = format!("quality.{id}");
+        let doc = document(run(dir, &["--rule", &format!("{key}=on")]), 0);
+        assert_eq!(doc["policy"]["rules"][&key], limit);
+    }
+    let args = ["--mode", "strict", "--rule", "quality.returns=on"];
+    let d = document(run(dir, &args), 0);
+    assert_eq!(d["findings"][0]["evidence"]["value"], 6);
+    document(
+        run(
+            dir,
+            &[&args[..], &["--severity", "quality.returns=warning"]].concat(),
+        ),
+        1,
+    );
+    document(run(dir, &[&args[..], &WRITE].concat()), 0);
+    document(run(dir, &[&args[..], &READ].concat()), 0);
+    document(run(dir, &READ), 3);
 }

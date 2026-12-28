@@ -1,6 +1,6 @@
 # Symplex development plan
 
-**Current status.** Milestones A through H (A1–H4) and CLI1–CLI5 are implemented. [Scans](specifications/Reporting.md) and [quality gates](specifications/Quality-Gates.md) are available through the analysis library and CLI. The CLI supports Git revisions, reviewed snapshots, text and versioned JSON output.
+**Current status.** Milestones A through H (A1–H4), CLI1–CLI5, RF1–RF8 and AP1–AP41 are implemented. [Scans](specifications/Reporting.md) and [quality gates](specifications/Quality-Gates.md) are available through the analysis library and CLI. The CLI supports Git revisions, reviewed snapshots, text and versioned JSON output.
 
 ## Assign one task
 
@@ -21,6 +21,9 @@ Start with the specified failing test. Run the task's package command and confir
 - [G — Library, CLI, and agent interfaces](#g-library-cli-and-agent-interfaces)
 - [H — Baselines and quality gates](#h-baselines-and-quality-gates)
 - [CLI — Terminal reports and help](#cli-terminal-reports-and-help)
+- [RF — Built-in rule framework](#rf-built-in-rule-framework)
+- [AP1–AP13 — Anti-pattern detection](#ap-anti-pattern-detection)
+- [AP14–AP41 — Additional local rules](#ap-additional-local-rules)
 
 ## A Shared contracts
 
@@ -353,3 +356,104 @@ Start with the specified failing test. Run the task's package command and confir
 | CLI3 — File groups | CLI2 | Compare ordered findings with the library and JSON. Every finding appears once and only blockers carry a marker. |
 | CLI4 — Help and errors | CLI1, CLI2 | Exercise both help forms before discovery. Invalid commands retain exit 2 and give a correction. |
 | CLI5 — Verification and documentation | CLI1–CLI4 | Review long and narrow reports, escaped paths, JSON stability, examples and migration guidance. |
+
+## RF Built-in rule framework
+
+See [Adding a built-in rule](specifications/Rules.md#adding-a-built-in-rule) and [decision 014](decisions/014-Built-in-Rule-Registry.md). RF1–RF3 establish the contract, RF4–RF6 migrate the remaining categories and RF7–RF8 integrate the CLI and contributor guide. Run the [workspace checks](Testing-Strategy.md) after each task.
+
+| Task | Requires | Crates | Test first and accept when |
+| --- | --- | --- | --- |
+| RF1 — Compatibility baseline | E1–E5, F3, G1–G4, H1–H4 | analysis, CLI | Capture a reviewed snapshot covering all 12 rules. Identical policy reproduces it byte for byte. A changed policy fails comparison. |
+| RF2 — Shared registry | RF1 | analysis | Check exact IDs, uniqueness, metadata and typed settings. Each edit affects only the chosen rule. |
+| RF3 — Rust unwrap | RF2 | analysis | Compare both entry points on valid and recovered input. Each eligible call produces one review finding. |
+| RF4 — Other syntax checks | RF3 | analysis | Enable each check separately. Disabling all syntax checks skips local facts and retains measurements and graph inputs. |
+| RF5 — Metric limits | RF3 | analysis | Compare hand-counted scores at each boundary. Only enabled maxima exceeded by reliable values produce findings. |
+| RF6 — Graph checks | RF3 | analysis | Compare direct and repository checks. Each confirmed matching edge appears once per rule with all sites. |
+| RF7 — CLI integration | RF4–RF6 | analysis, CLI | Round-trip every setting. Validate overrides, complexity-only scans, snapshots, Git comparisons and exits. |
+| RF8 — Contributor workflow | RF7 | analysis, CLI | Exercise a temporary syntax rule through the CLI without changing its rule lists. Keep the shipped set unchanged. |
+
+Run `cargo test --locked -p symplex-analysis --test registry` for catalog coverage and `cargo test --locked -p symplex-analysis -p symplex-cli` for all category, reporting and baseline tests.
+
+## AP Anti-pattern detection
+
+See [decision 015](decisions/015-Anti-Pattern-Detection.md), the [rule settings](specifications/Rules.md#anti-pattern-policy) and [baseline migration](specifications/Quality-Gates.md#upgrading-an-existing-baseline). The five milestones cover compatibility, standard checks, optional file checks, repository duplication and rollout.
+
+| Task | Requires | Crates | Evidence |
+| --- | --- | --- | --- |
+| AP1 — Original policy | RF1–RF8, G1–G4, H1–H4 | analysis, CLI | Reverse file order with damaged syntax. Reproduce the 12-rule snapshot byte for byte. |
+| AP2 — Limits and cycles | AP1 | analysis, CLI | First violations at 51 lines, 4 logical operators and depth 4. One warning per confirmed cyclic edge. |
+| AP3 — Empty handlers | AP2 | all | Check TS catches, Rust error arms and compatible disabled additions. |
+| AP4 — Mutable globals | AP3 | all | Distinguish declarations from writes and local bindings. |
+| AP5 — Unreachable code | AP3 | all | Check exits, complete branches, callback and loop boundaries. |
+| AP6 — Potentially unused | AP3 | all | Protect exports, tests, ambiguous references and damaged files. |
+| AP7 — God Class | AP3 | core, analysis, CLI | Require both maxima on one declaration. |
+| AP8 — Magic values | AP3 | all | Group repeated literals by file and omit their contents. |
+| AP9 — Block facts | AP3 | parser, analysis | Check token counts, local roles and recovery. |
+| AP10 — Structural matches | AP9 | parser, analysis | Verify renamed bindings, preserve literals and suppress overlaps. |
+| AP11 — Repository duplication | AP8, AP10 | all | Check compatible files, ordering, identity and budget failure. |
+| AP12 — Gates and baselines | AP4–AP7, AP11 | analysis, CLI | Compare both revisions, promotions, snapshots, modes and exits. |
+| AP13 — Upgrade | AP12 | analysis, CLI, docs | Exercise documented settings, help, migration and workspace checks. |
+
+Run `cargo test --locked -p symplex-analysis --test antipatterns --test duplication`, the [CLI and baseline suites](Testing-Strategy.md) and all workspace checks.
+
+## AP Additional local rules
+
+[Decision 016](decisions/016-Additional-Local-Rules.md) covers the extension. Each rule task touches core and analysis, with parser facts and CLI support as needed. Run `cargo test --locked -p symplex-analysis --test additional --test registry`, `cargo test --locked -p symplex-parser --test rule_facts`, the [CLI and gate suites](Testing-Strategy.md) and all workspace checks.
+
+### Prove registration and configuration
+
+| Task | Requires | Activation | Acceptance |
+| --- | --- | --- | --- |
+| AP14 — Self-assignment | AP13 | Warning | Resolve both sides of `x = x` to one local. Skip properties, other bindings and recovered syntax. Verify one location in the library, text and JSON, plus off, promotion and legacy snapshot behavior. |
+| AP15 — Excessive returns | AP14 | Opt-in | Count explicit returns in one function. Five pass and six trigger. Exclude nested functions and implicit returns. Verify custom maxima and measured evidence in snapshots. |
+
+### Function and control flow
+
+| Task | Requires | Activation | Acceptance |
+| --- | --- | --- | --- |
+| AP16 — Excessive cases | AP15 | Opt-in | Measure each switch or match independently. Ten pass and eleven trigger. Count each explicit case or match arm once, even with multiple patterns. Test nested dispatch separately. |
+| AP17 — Boolean parameter flag | AP14 | Opt-in | Require an explicitly boolean parameter used to choose paths. Skip forwarding, unrelated same-name bindings and untyped truthiness. |
+| AP18 — Empty conditional branch | AP14 | Advisory | Flag an empty or comment-only branch. Skip a branch with executable code or a Rust value expression. Keep catch handling separate. |
+| AP19 — Redundant conditional | AP18 | Warning | Compare nonempty branches with identical syntax, names, operators and literal values. Ignore comments and spacing. Skip different values, damaged branches and double reports of empty branches. |
+| AP20 — Unnecessary else | AP14 | Opt-in | Find an unconditional return or throw before else. Skip partial exits, callback returns and Rust expressions where the else supplies a required value. |
+| AP21 — Nested ternary | AP14 | Opt-in | Find a ternary inside another in TS and TSX, including parentheses. Skip separate expressions, inner function bodies and optional chaining. |
+
+### Data and state
+
+| Task | Requires | Activation | Acceptance |
+| --- | --- | --- | --- |
+| AP22 — Variable shadowing | AP14 | Opt-in | Require a declaration in a nested scope that hides an enclosing variable. Skip Rust rebinding in the same block and unrelated scopes. |
+| AP23 — Unused parameters | AP22 | Advisory | Check actual references per binding. Respect underscore names, captured uses, JSX, Rust format captures and ambiguity. Avoid duplicate unused-code findings. |
+| AP24 — Overwritten assignment | AP14 | Opt-in | Require a second write to the same local before any read. Stop on uncertain calls, branches or escapes. Skip read-modify-write and self-assignment. |
+| AP25 — Duplicate map keys | AP14 | Warning | Find repeated static TS or TSX object keys and literal keys in clearly identified Rust map constructions. Skip uncertain computed keys, accessor pairs and Rust struct initializers. |
+| AP26 — Excessive instance fields | AP15 | Opt-in | Count direct instance fields on one class or Rust struct. Exclude static members and methods. Ten pass and eleven trigger. |
+| AP27 — Excessive public members | AP15 | Opt-in | Count directly visible public members per class or module. Skip private and inherited members and unknown wildcard exports. Twenty pass and twenty-one trigger. |
+
+### Error handling and reliability
+
+| Task | Requires | Activation | Acceptance |
+| --- | --- | --- | --- |
+| AP28 — Catch-all exception | AP18 | Opt-in | Find nonempty TS or TSX catches without narrowing or propagation. Skip filtered catches, rethrows and existing empty-handler findings. |
+| AP29 — Exception-driven control flow | AP28 | Opt-in | Require direct evidence that a locally thrown sentinel selects an ordinary path in its own handler. Skip normal error propagation and avoid inferring intent from a throw alone. |
+| AP30 — Return in finally | AP14 | Warning | Find returns in a TS or TSX finally block that can override prior control flow. Exclude returns from nested functions. |
+| AP31 — Throw in finally | AP30 | Warning | Find throws escaping a finally block. Exclude locally caught throws and independent callbacks. |
+| AP32 — Hardcoded credentials | AP14 | Advisory | Check recognized sensitive assignments and API arguments for literal values. Exclude obvious placeholders and runtime lookups. Verify a synthetic marker never appears in text, JSON, diagnostics or snapshots. Changing the literal alone must preserve the finding identity. |
+| AP33 — Additional Rust unwrap methods | AP14 | Opt-in advisory | Check production `.expect(…)`, `.unwrap_err()` and `.expect_err(…)` under one separate ID. Verify argument counts, test exclusions, fallback methods and unchanged `rust.unwrap` behavior. |
+
+### Performance and resources
+
+| Task | Requires | Activation | Acceptance |
+| --- | --- | --- | --- |
+| AP34 — Busy waiting | AP14 | Opt-in | Require a clearly unbounded empty loop or visible polling without delay, blocking or yield. Skip finite traversals and unknown operations that may wait. |
+| AP35 — Blocking in async | AP14 | Advisory | Resolve known blocking APIs by qualified path or import in an async body. Test aliases, shadowing, asynchronous alternatives and separate nested functions. |
+| AP36 — String concatenation in loops | AP14 | Opt-in | Require repeated accumulation inside a loop with string evidence. Skip numeric addition, one-off expressions and separate callbacks. |
+| AP37 — Excessive loop nesting | AP15 | Opt-in | Count only loops in the same function. Three levels pass and four trigger. Intervening conditionals do not increase loop depth. |
+| AP38 — Unbounded recursion | AP14 | Advisory | Resolve a direct self-call with no identifiable exit path. Skip guarded termination, ambiguous names, mutual recursion and separate callbacks. Describe the visible risk without claiming nontermination. |
+
+### Integration and release checks
+
+| Task | Requires | Crates | Acceptance |
+| --- | --- | --- | --- |
+| AP39 — Registry and reports | AP14–AP38 | core, analysis, CLI | Verify 25 distinct new IDs, five warnings, five advisories and fifteen opt-in rules. Test overrides, invalid values, help, deterministic ordering and complexity-only isolation. Check the four reused rules and existing unwrap rule without duplicate reports. |
+| AP40 — CI and baselines | AP39 | analysis, CLI | Compare Git revisions with the same policy. Test promotions, measured regressions, incomplete scans, compatible older snapshots when new settings are off, and explicit rejection of mismatched policies. Preserve the original fixture. |
+| AP41 — Documentation and verification | AP40 | all crates and docs | Update the development plan, rule catalog, reporting and migration docs, CLI examples and README. Verify links, task IDs, example commands, full workspace checks and the final diff. Report local and hosted results separately. |

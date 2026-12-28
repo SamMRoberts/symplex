@@ -6,6 +6,16 @@ use crate::checked_span;
 /// Grammar facts for local checks from the same tree as the symbol records.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LocalFacts {
+    pub additional: crate::additional::Facts,
+    /// Requested only for repository duplication scans.
+    pub duplicates: Option<crate::DuplicateFacts>,
+    pub literals: Option<Vec<crate::Literal>>,
+    pub macro_arguments: Vec<ByteSpan>,
+    pub empty_handlers: Vec<crate::Site>,
+    pub mutable_globals: Vec<crate::Site>,
+    pub private_bindings: Vec<crate::Site>,
+    pub sequences: Vec<crate::Sequence>,
+
     /// Rust dot invocations without arguments, in call order.
     pub empty_methods: Vec<RustMethod>,
     /// Predefined TypeScript types within explicit annotations.

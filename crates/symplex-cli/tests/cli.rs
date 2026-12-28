@@ -49,9 +49,9 @@ fn invoke(root: &Path, args: &[&str]) -> Output {
 const MIXED: [(&str, &str); 3] = [
     (
         "view.tsx",
-        "import './api';\r\nexport function Card(é: any) {return <div/>}",
+        "import './api';\r\nexport function Card(é: any) {return <div>{é}</div>}",
     ),
-    ("lib.rs", "fn f() {\n\tx.unwrap();\n}"),
+    ("lib.rs", "pub fn f() {\n\tx.unwrap();\n}"),
     ("api.ts", "export const read = () => 1;"),
 ];
 
@@ -192,7 +192,8 @@ fn complexity_only_reports_violations_above_inclusive_defaults() {
     fs::write(dir.join("lib.rs"), source).unwrap();
     let normal = invoke(dir, &[]);
     let normal = String::from_utf8(normal.stdout).unwrap();
-    assert!(normal.contains("rust.unwrap") && !normal.contains("quality."));
+    assert!(normal.contains("rust.unwrap") && normal.contains("quality.nesting"));
+    assert!(!normal.contains("quality.cognitive") && !normal.contains("quality.cyclomatic"));
     let flags = ["--complexity-only", "--mode", "strict"];
     let text = invoke(dir, &flags);
     assert_eq!(
@@ -368,7 +369,14 @@ fn assert_finding_parity(doc: &Value, text: &Output, files: [(&str, &str); 4]) {
         );
         assert_eq!(wire["rule"], f.rule.as_str());
         assert_eq!(wire["message"], f.message);
-        assert_eq!(wire["severity"], "warning");
+        assert_eq!(
+            wire["severity"],
+            if f.severity == Severity::Info {
+                "info"
+            } else {
+                "warning"
+            }
+        );
         assert!(wire["evidence"].is_object());
         human = human.split_once(f.rule.as_str()).unwrap().1;
     }
@@ -462,7 +470,10 @@ fn text_summary_uses_singular_counts_for_one_finding_and_one_edge() {
     let root = tempdir().unwrap();
     write_files(
         root.path(),
-        &[("a.ts", "import './b'; const x: any = 0;"), ("b.ts", "")],
+        &[
+            ("a.ts", "import './b'; export const x: any = 0;"),
+            ("b.ts", ""),
+        ],
     );
     let output = invoke(root.path(), &[]);
     assert!(output.status.success());
@@ -566,7 +577,7 @@ fn groups_keep_all_findings_and_mark_only_engine_blockers() {
     write_files(
         root.path(),
         &[
-            ("a.rs", "fn stub() { todo!() }\nfn add(x: i32) {}"),
+            ("a.rs", "fn stub() { todo!() }\nfn add(_x: i32) {}"),
             ("b.ts", "import './c'; const x: any = 1;"),
             ("c.ts", ""),
         ],
@@ -576,6 +587,8 @@ fn groups_keep_all_findings_and_mark_only_engine_blockers() {
         "strict",
         "--rule",
         "quality.parameters=0",
+        "--rule",
+        "quality.potentially-unused=off",
         "--forbid",
         "b.ts=c.ts",
     ];
@@ -750,4 +763,77 @@ fn file_names_cannot_inject_terminal_styles_or_verdicts() {
     let text = check_verdict(invoke(root.path(), &[]), 0, "FINDINGS DETECTED");
     assert!(text.contains(r"x\nPASSED\u{1b}[32m.ts"), "{text}");
     assert!(!text.contains('\x1b') && !text.contains("\nPASSED"));
+}
+
+#[test]
+fn anti_pattern_help_and_reports_describe_new_evidence() {
+    let help = String::from_utf8(run(&["scan", "--help"]).stdout).unwrap();
+    for setting in [
+        "quality.physical-lines=50",
+        "quality.nesting=3",
+        "quality.logical-operators=3",
+        "architecture.cycle=on",
+        "quality.god-class=20,50",
+        "quality.magic-values=3",
+        "quality.duplication=50",
+        "--write-baseline",
+    ] {
+        assert!(help.contains(setting), "{setting}");
+    }
+    let root = tempdir().unwrap();
+    let src = "export class C{ a(x){if(x)run(99);logIt(99);} b(y){if(y)run(99);logIt(99);} }";
+    write_files(root.path(), &[("a.ts", src)]);
+    let flags = [
+        "--rule",
+        "quality.god-class=1,1",
+        "--rule",
+        "quality.magic-values=on",
+        "--rule",
+        "quality.duplication=7",
+    ];
+    let doc: Value = serde_json::from_slice(&json_scan(root.path(), &flags).stdout).unwrap();
+    let text = String::from_utf8(invoke(root.path(), &flags).stdout).unwrap();
+    assert_eq!(doc["summary"]["findings"], 4);
+    assert!(text.contains("Methods 2, maximum 1") && text.contains("4 occurrences, minimum 3"));
+    assert!(text.contains("tokens also at a.ts:1:"));
+    for hit in doc["findings"].as_array().unwrap() {
+        assert_eq!(hit["confidence"], "review");
+        assert!(text.contains(hit["rule"].as_str().unwrap()));
+    }
+    let only = json_scan(
+        root.path(),
+        &[flags.as_slice(), &["--complexity-only"]].concat(),
+    );
+    let filtered: Value = serde_json::from_slice(&only.stdout).unwrap();
+    assert_eq!(filtered["summary"]["findings"], 0);
+    for id in [
+        "quality.god-class",
+        "quality.magic-values",
+        "quality.duplication",
+    ] {
+        assert_eq!(filtered["policy"]["rules"][id], Value::Null);
+    }
+}
+
+#[test]
+fn additional_help_and_redaction() {
+    let root = tempdir().unwrap();
+    write_files(
+        root.path(),
+        &[("a.ts", "export const apiKey='synthetic_marker_123';")],
+    );
+    let output = invoke(root.path(), &[]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("quality.hardcoded-credentials"));
+    assert!(!text.contains("synthetic_marker"));
+    assert!(output.stderr.is_empty());
+    let help = String::from_utf8(run(&["scan", "--help"]).stdout).unwrap();
+    for id in [
+        "quality.returns=5",
+        "quality.loop-nesting=3",
+        "rust.forced-unwrap",
+        "quality.self-assignment",
+    ] {
+        assert!(help.contains(id), "{id}");
+    }
 }

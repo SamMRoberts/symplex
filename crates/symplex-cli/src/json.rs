@@ -75,30 +75,37 @@ pub(crate) fn render(
 }
 
 pub(crate) fn policy(policy: &ScanPolicy, settings: &Settings) -> Value {
-    let local = policy.local;
-    let limits = local.limits;
     let overrides = policy
         .severity
         .iter()
         .map(|(rule, s)| (rule.as_str(), severity(*s)))
         .collect::<BTreeMap<_, _>>();
-    let forbidden = policy
-        .architecture
-        .forbidden
-        .iter()
-        .map(|b| json!({"from":b.from.as_str(),"to":b.to.as_str()}))
-        .collect::<Vec<_>>();
+    let rules = builtin_rules()
+        .map(|rule| {
+            let value = match rule.setting(policy) {
+                RuleSetting::Toggle(on) => Value::from(on),
+                RuleSetting::Maximum(limit) => Value::from(limit),
+                RuleSetting::Minimum(n) => {
+                    n.map_or(Value::Null, |min| json!({"minimum":min.get()}))
+                }
+                RuleSetting::Class(pair) => pair.map_or(
+                    Value::Null,
+                    |p| json!({"methods":p.methods,"complexity":p.complexity}),
+                ),
+                RuleSetting::Forbidden(pairs) => Value::Array(
+                    pairs
+                        .iter()
+                        .map(|b| json!({"from":b.from.as_str(),"to":b.to.as_str()}))
+                        .collect(),
+                ),
+            };
+            (rule.id().as_str(), value)
+        })
+        .collect::<BTreeMap<_, _>>();
     json!({
         "measurement_version":MEASUREMENT_VERSION,"graph_version":GRAPH_VERSION,
         "include":settings.include,"exclude":settings.exclude,"max_bytes":settings.max_bytes,
-        "rules":{
-            (RuleId::Cognitive.as_str()):limits.cognitive,(RuleId::Cyclomatic.as_str()):limits.cyclomatic,
-            (RuleId::LogicalOperators.as_str()):limits.logical_operators,(RuleId::Nesting.as_str()):limits.nesting,
-            (RuleId::Parameters.as_str()):limits.parameters,(RuleId::PhysicalLines.as_str()):limits.physical_lines,
-            (RuleId::ConditionalState.as_str()):local.conditional_state,(RuleId::ExplicitAny.as_str()):local.explicit_any,
-            (RuleId::Unwrap.as_str()):local.unwrap,(RuleId::Placeholder.as_str()):local.placeholder,
-            (ArchitectureRule::Cycle.as_str()):policy.architecture.cycles,(ArchitectureRule::ForbiddenImport.as_str()):forbidden
-        },
+        "rules":rules,
         "severity":overrides
     })
 }
@@ -124,20 +131,7 @@ fn coverage(report: &Report) -> Value {
 }
 
 fn diagnostic((path, d): &(LogicalPath, Diagnostic)) -> Value {
-    use DiagnosticCode::*;
-    let code = match d.code {
-        Grammar => "grammar",
-        InvalidSpan => "invalid_span",
-        InvalidUtf8 => "invalid_utf8",
-        MissingToken => "missing_token",
-        NoTree => "no_tree",
-        Query => "query",
-        TooLarge => "too_large",
-        UnexpectedSyntax => "unexpected_syntax",
-        Unreadable => "unreadable",
-        UnresolvedStateBinding => "unresolved_state_binding",
-        UnsupportedExtension => "unsupported_extension",
-    };
+    let code = crate::diagnostic::describe(d.code).code;
     let mut record = json!({"path":path.as_str(),"code":code});
     if let Some(range) = d.span {
         record["span"] = span(range);
@@ -167,25 +161,44 @@ fn finding(f: &ScanFinding) -> Value {
 }
 
 fn evidence(e: &ScanEvidence) -> Value {
-    let local = match e {
-        ScanEvidence::Edge(edge) => return json!({"kind":"edge","edge":graph::edge(edge)}),
-        ScanEvidence::Local(local) => local,
-    };
-    match *local {
-        Evidence::Measured {
+    use ScanEvidence::Local;
+    match e {
+        ScanEvidence::Duplicate { tokens, peer } => {
+            json!({"kind":"duplicate","tokens":tokens,"peer":{"path":peer.path.as_str(),"span":span(peer.span)}})
+        }
+        ScanEvidence::Edge(edge) => json!({"kind":"edge","edge":graph::edge(edge)}),
+        Local(Evidence::Class {
+            methods,
+            complexity,
+            max_methods,
+            max_complexity,
+        }) => {
+            json!({"kind":"class","methods":methods,"complexity":complexity,"max_methods":max_methods,"max_complexity":max_complexity})
+        }
+        Local(Evidence::Repeated { locations, minimum }) => {
+            json!({"kind":"repeated","count":locations.len(),"locations":locations.iter().copied().map(span).collect::<Vec<_>>(),"minimum":minimum})
+        }
+        Local(Evidence::Pattern) => json!({"kind":"pattern"}),
+        Local(Evidence::EmptyHandler) => json!({"kind":"empty_handler"}),
+        Local(Evidence::MutableBinding) => json!({"kind":"mutable_binding"}),
+        Local(Evidence::Unreferenced) => json!({"kind":"unreferenced"}),
+        Local(Evidence::Unreachable { exit }) => json!({"kind":"unreachable","exit":span(*exit)}),
+        Local(Evidence::Measured {
             value,
             limit,
             direction: Direction::Maximum,
-        } => json!({"kind":"measured","value":value,"limit":limit,"direction":"maximum"}),
-        Evidence::Annotation { span: range } => json!({"kind":"annotation","span":span(range)}),
-        Evidence::Method { receiver } => json!({"kind":"method","receiver":span(receiver)}),
-        Evidence::Placeholder { name } => json!({"kind":"placeholder","name":span(name)}),
-        Evidence::Hook {
+        }) => json!({"kind":"measured","value":value,"limit":limit,"direction":"maximum"}),
+        Local(Evidence::Annotation { span: range }) => {
+            json!({"kind":"annotation","span":span(*range)})
+        }
+        Local(Evidence::Method { receiver }) => json!({"kind":"method","receiver":span(*receiver)}),
+        Local(Evidence::Placeholder { name }) => json!({"kind":"placeholder","name":span(*name)}),
+        Local(Evidence::Hook {
             binding,
             hook,
             branch,
-        } => {
-            json!({"kind":"hook","binding":span(binding),"hook":span(hook),"branch":files::branch(branch)})
+        }) => {
+            json!({"kind":"hook","binding":span(*binding),"hook":span(*hook),"branch":files::branch(*branch)})
         }
     }
 }

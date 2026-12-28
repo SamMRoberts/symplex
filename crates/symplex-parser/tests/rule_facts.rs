@@ -50,3 +50,68 @@ fn sole_macro_invocations_preserve_non_placeholder_names_and_test_context() {
     assert!(!plain.in_test);
     assert!(local.macro_bodies[1].in_test);
 }
+
+#[test]
+fn duplicate_extraction_keeps_whole_tokens_and_skips_damaged_bodies() {
+    for (path, source) in [
+        (
+            "x.ts",
+            "function bad(){f(; } function f(price,tax){let total = price /*cost*/ * tax;}",
+        ),
+        (
+            "x.tsx",
+            "function f(price,tax){let total = price /*cost*/ * tax;}",
+        ),
+        (
+            "x.rs",
+            "fn f(price:i32,tax:i32){let total = price /*cost*/ * tax;}",
+        ),
+    ] {
+        let file = symplex_core::LogicalPath::new(path).unwrap();
+        let (_, _, _, local) =
+            symplex_parser::extract_for_checks(file.clone(), source.as_bytes()).unwrap();
+        assert!(local.duplicates.is_none());
+        let (_, _, metrics, local) =
+            symplex_parser::extract_selected(file, source.as_bytes(), true, false).unwrap();
+        assert!(local.literals.is_none());
+        let duplicates = local.duplicates.unwrap();
+        assert_eq!(duplicates.blocks.len(), 1);
+        let statement = duplicates.blocks[0].statements[0];
+        let tokens = metrics.tokens.iter().filter(|t| {
+            t.span.start() >= statement.start()
+                && t.span.end() <= statement.end()
+                && t.kind != symplex_parser::TokenKind::Comment
+        });
+        assert_eq!(tokens.count(), 7);
+        assert_eq!(duplicates.bindings.len(), 3);
+    }
+}
+
+#[test]
+fn control_facts_isolate_callbacks_and_ignore_damaged_functions() {
+    let source =
+        "function bad(){return (; } function ok(){while(flag){run(()=>{return 3;});} return 1;}";
+    let (parsed, _, _, local) =
+        extract_for_checks(LogicalPath::new("a.ts").unwrap(), source.as_bytes()).unwrap();
+    assert_eq!(
+        parsed.coverage.status,
+        symplex_core::InputStatus::Incomplete
+    );
+    let functions = local
+        .additional
+        .functions
+        .iter()
+        .map(|f| (f.span.slice(source).unwrap(), f.returns, f.depth))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        functions,
+        [
+            (
+                "function ok(){while(flag){run(()=>{return 3;});} return 1;}",
+                1,
+                1
+            ),
+            ("()=>{return 3;}", 1, 0)
+        ]
+    );
+}

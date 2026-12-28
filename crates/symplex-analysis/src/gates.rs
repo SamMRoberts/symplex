@@ -58,6 +58,14 @@ pub struct Baseline {
     pub findings: Vec<BaselineFinding>,
 }
 
+impl ScanPolicy {
+    fn same_detection(&self, other: &Self) -> bool {
+        self.duplication == other.duplication
+            && self.local == other.local
+            && self.architecture == other.architecture
+    }
+}
+
 impl Report {
     /// Build a baseline only from a complete report with compatible measurements.
     pub fn baseline(&self) -> Result<Baseline, ComparisonError> {
@@ -146,9 +154,7 @@ impl Report {
             blocking: vec![],
         };
         if let Some(prior) = prior {
-            if prior.policy.local != self.policy.local
-                || prior.policy.architecture != self.policy.architecture
-            {
+            if !prior.policy.same_detection(&self.policy) {
                 return Err(ComparisonError::Incompatible);
             }
             result.match_findings(&self.baseline()?.findings, &prior.findings)?;
