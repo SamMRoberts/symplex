@@ -320,7 +320,7 @@ checksum = "2b2231b7c3057d5e4ad0156fb3dc807d900806020c5ffa3ee6ff2c8c76fb8520"
 
 [[package]]
 name = "symplex-analysis"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "roxmltree",
  "sha2",
@@ -331,7 +331,7 @@ dependencies = [
 
 [[package]]
 name = "symplex-cli"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "globset",
  "rustix",
@@ -344,11 +344,11 @@ dependencies = [
 
 [[package]]
 name = "symplex-core"
-version = "0.2.2"
+version = "0.3.0"
 
 [[package]]
 name = "symplex-parser"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "symplex-core",
  "tree-sitter",
