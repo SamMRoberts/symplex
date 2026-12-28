@@ -1,6 +1,6 @@
 # Configuration and reports
 
-**Implemented in G1–G4 and H1–H4.** Run `symplex scan ROOT --local` for local defaults. Supply an explicit directory. `symplex --version` prints the package version. See [comparisons and quality gates](Quality-Gates.md) for enforcement examples.
+**Implemented in G1–G4, H1–H4 and [CLI1–CLI5](../Development-Plan.md#cli-terminal-reports-and-help).** Run `symplex scan ROOT --local` for local defaults. Supply an explicit directory. `symplex --version` prints the package version. See [comparisons and quality gates](Quality-Gates.md) for enforcement examples.
 
 ## Input coverage
 
@@ -57,7 +57,25 @@ Running `symplex scan . --rule quality.parameters=6 --format text` keeps the pat
 
 [`symplex_analysis::scan`](../../crates/symplex-analysis/src/report.rs) accepts pairs of `LogicalPath` and `ScanInput` plus a borrowed `ScanPolicy`. Use `Source(&[u8])`, `Excluded`, `Unreadable` or `TooLarge`. Each scan owns its results and performs no I/O. Duplicate paths reject the scan. Other failures remain in the report alongside usable files. The [library tests](../../crates/symplex-analysis/tests/report.rs) exercise input permutations and empty follow-up scans.
 
-Text mode prints each finding with path, one-based Unicode position, severity, stable rule ID and next action. Measured findings include the score and maximum. Architecture findings identify the target. The summary explicitly distinguishes complete and partial results. Diagnostic warnings go to stderr.
+### Terminal reports and help
+
+`symplex --help` gives a quick start. `symplex scan --help` groups options by task. Both exact commands print to stdout and exit 0 before reading project settings. A missing directory, unexpected arguments and invalid option values such as `--git --help` still produce an error on stderr and exit 2.
+
+The first and last lines of each text report give the same verdict. Symplex flushes the opening line before writing diagnostics to stderr. It shows every finding once under its escaped path, in report order. Each entry gives a one-based Unicode line and column, severity, stable rule ID and next action. Measured findings include the score and maximum. Architecture findings identify the target. Only indices in the engine's `blocking` list receive the `[BLOCKING]` label.
+
+The summary counts fully checked files (`analyzed - incomplete`), incomplete files and failed files separately. These three counts add up to `requested`. Exclusions are separate. The report also shows finding and graph totals, the gate and mode for scans, and comparison details when available. Snapshot writes show the destination and any known revision.
+
+| Verdict | Interpretation |
+| --- | --- |
+| `SCAN COMPLETE` or `FINDINGS DETECTED` | A plain local scan finished without requesting a gate. |
+| `NO MATCHING FILES` | No inputs matched. Check the directory and filters. |
+| `QUALITY GATE PASSED` or `QUALITY GATE FAILED` | The engine made a decision. A passing report can include warnings. |
+| `ANALYSIS INCOMPLETE` | Usable findings remain visible. The final line distinguishes tolerated partial results from a failed required check. |
+| `SCAN FAILED` | All requested inputs failed. |
+| `COMPARISON INCOMPLETE` | The current scan completed but the comparison could not produce a decision. |
+| `SNAPSHOT WRITTEN` or `SNAPSHOT WRITE FAILED` | The requested write succeeded or failed. No gate ran. |
+
+Color and emphasis depend on the terminal attached to each stream. Set `NO_COLOR` to disable styling. Redirected output, JSON and version responses stay plain. Scripts that parse the previous layout should use the versioned JSON report.
 
 ### JSON schema version 1
 

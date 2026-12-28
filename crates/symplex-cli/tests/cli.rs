@@ -86,21 +86,23 @@ fn text_mixed_scan_matches_library_positions_severity_and_summary() {
         let source = MIXED.iter().find(|x| x.0 == path).unwrap().1;
         let pos = f.primary.positions(source).unwrap().start;
         let severity = match f.severity {
-            Severity::Info => "info",
-            Severity::Warning => "warning",
+            Severity::Info => "INFO",
+            Severity::Warning => "WARNING",
         };
         let expected = format!(
-            "{path}:{}:{} {severity} {} {}",
+            "{path}  ·  1 finding\n  {}:{}  {severity}  {}\n    {}",
             pos.line,
             pos.column,
             f.rule.as_str(),
-            f.message
+            f.message.replace(". ", ".\n    ")
         );
         remaining = remaining.split_once(&expected).unwrap().1;
     }
-    assert!(text.contains("view.tsx:2:25 warning"));
+    assert!(text.contains("view.tsx  ·  1 finding\n  2:25  WARNING"));
     assert!(
-        text.contains("3/3 analyzed") && text.contains("2 findings") && text.contains("complete")
+        text.contains("3 complete, 0 incomplete, 0 failed, 0 excluded")
+            && text.contains("2 findings")
+            && text.contains("complete")
     );
     assert!(text.contains("1 edge"));
 }
@@ -119,7 +121,9 @@ fn partial_scan_is_explicit_and_retains_neighbor_findings() {
     let out = String::from_utf8(output.stdout).unwrap();
     let err = String::from_utf8(output.stderr).unwrap();
     assert!(
-        out.contains("partial") && out.contains("1/2 analyzed") && out.contains("gate unevaluated")
+        out.contains("ANALYSIS INCOMPLETE")
+            && out.contains("0 complete, 1 incomplete, 1 failed")
+            && out.contains("Not evaluated")
     );
     assert!(out.contains("rust.placeholder") && !out.contains("clean"));
     assert!(err.contains("bad.ts") && err.contains("UTF-8") && err.contains("damage.rs:1:21"));
@@ -131,11 +135,11 @@ fn empty_and_failed_scans_are_distinct() {
     let root = tempdir().unwrap();
     let empty = invoke(root.path(), &[]);
     assert!(empty.status.success() && empty.stderr.is_empty());
-    assert!(String::from_utf8_lossy(&empty.stdout).contains("0/0 analyzed"));
+    assert!(String::from_utf8_lossy(&empty.stdout).contains("0 complete, 0 incomplete, 0 failed"));
     fs::write(root.path().join("file.rs"), b"12").unwrap();
     let failed = invoke(root.path(), &["--max-bytes", "1"]);
     assert_eq!(failed.status.code(), Some(3));
-    assert!(String::from_utf8_lossy(&failed.stdout).contains("0/1 analyzed"));
+    assert!(String::from_utf8_lossy(&failed.stdout).contains("0 complete, 0 incomplete, 1 failed"));
     assert!(String::from_utf8_lossy(&failed.stderr).contains("file.rs"));
 }
 
@@ -156,6 +160,7 @@ fn invalid_options_and_settings_never_print_scan_results() {
     assert_eq!(bad.status.code(), Some(2));
     let err = String::from_utf8_lossy(&bad.stderr);
     assert!(bad.stdout.is_empty() && err.contains("unknown") && !err.contains("SECRET"));
+    assert!(err.contains("Correct symplex.json") && !err.contains("To scan the current directory"));
 }
 
 fn json_scan(root: &Path, flags: &[&str]) -> Output {
@@ -345,5 +350,287 @@ fn text_summary_uses_singular_counts_for_one_finding_and_one_edge() {
     );
     let output = invoke(root.path(), &[]);
     assert!(output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains("1 finding, 1 edge,"));
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("1 finding\n") && text.contains("1 edge,"));
+}
+
+#[test]
+fn redirected_output_is_plain_even_with_a_color_terminal() {
+    let root = tempdir().unwrap();
+    write_files(root.path(), &[("view.ts", "const x: any = 0;")]);
+    fs::write(root.path().join("bad.ts"), b"\xff").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_symplex"))
+        .current_dir(root.path())
+        .args(["scan", ".", "--local"])
+        .env("TERM", "xterm-256color")
+        .env_remove("NO_COLOR")
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    for stream in [result.stdout, result.stderr] {
+        let text = String::from_utf8(stream).unwrap();
+        assert!(text.contains("WARNING"), "{text}");
+        assert!(!text.contains('\x1b'));
+    }
+}
+
+fn check_verdict(output: Output, code: i32, verdict: &str) -> String {
+    assert_eq!(output.status.code(), Some(code));
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.starts_with(verdict), "{text}");
+    assert!(text.lines().last().unwrap().starts_with(verdict), "{text}");
+    assert!(text.contains("\nSummary\n"));
+    text
+}
+
+#[test]
+fn verdicts_distinguish_coverage_from_enforcement() {
+    let root = tempdir().unwrap();
+    let scan = |args: &[&str]| invoke(root.path(), args);
+    check_verdict(scan(&[]), 0, "NO MATCHING FILES");
+    write_files(root.path(), &[("view.ts", "const value = 0;")]);
+    let clean = check_verdict(scan(&[]), 0, "SCAN COMPLETE");
+    assert!(clean.contains("Not requested") && !clean.contains("PASSED"));
+    write_files(root.path(), &[("view.ts", "const value: any = 0;")]);
+    let local = check_verdict(scan(&[]), 0, "FINDINGS DETECTED");
+    assert!(local.contains("1 finding") && !local.contains("PASSED"));
+    let advisory = check_verdict(scan(&["--mode", "advisory"]), 0, "QUALITY GATE PASSED");
+    assert!(advisory.contains("1 finding") && advisory.contains("Passed (advisory)"));
+    let strict = check_verdict(scan(&["--mode", "strict"]), 1, "QUALITY GATE FAILED");
+    assert!(
+        strict
+            .lines()
+            .next()
+            .unwrap()
+            .contains("1 blocking warning")
+    );
+    fs::write(root.path().join("bad.rs"), b"\xff").unwrap();
+    for (flags, code) in [(&[][..], 0), (&["--mode", "strict"][..], 3)] {
+        let partial = check_verdict(scan(flags), code, "ANALYSIS INCOMPLETE");
+        assert!(partial.contains("1 complete, 0 incomplete, 1 failed"));
+        let status = if code == 0 {
+            "Partial results"
+        } else {
+            "Required check failed"
+        };
+        assert!(
+            partial.lines().last().unwrap().contains(status),
+            "{partial}"
+        );
+        assert!(partial.contains("Not evaluated") && !partial.contains("PASSED"));
+    }
+    check_verdict(scan(&["--include", "bad.rs"]), 3, "SCAN FAILED");
+}
+
+#[test]
+fn snapshot_verdict_never_implies_a_gate_decision() {
+    let root = tempdir().unwrap();
+    let scan = |args: &[&str]| invoke(root.path(), args);
+    let written = check_verdict(
+        scan(&["--write-baseline", "review.json"]),
+        0,
+        "SNAPSHOT WRITTEN",
+    );
+    assert!(written.contains("review.json") && !written.contains("PASSED"));
+    check_verdict(
+        scan(&["--write-baseline", "missing/file.json"]),
+        3,
+        "SNAPSHOT WRITE FAILED",
+    );
+    check_verdict(
+        scan(&["--baseline", "missing.json"]),
+        3,
+        "COMPARISON INCOMPLETE",
+    );
+}
+
+#[test]
+fn groups_keep_all_findings_and_mark_only_engine_blockers() {
+    let root = tempdir().unwrap();
+    write_files(
+        root.path(),
+        &[
+            ("a.rs", "fn stub() { todo!() }\nfn add(x: i32) {}"),
+            ("b.ts", "import './c'; const x: any = 1;"),
+            ("c.ts", ""),
+        ],
+    );
+    let flags = [
+        "--mode",
+        "strict",
+        "--rule",
+        "quality.parameters=0",
+        "--forbid",
+        "b.ts=c.ts",
+    ];
+    let text = check_verdict(invoke(root.path(), &flags), 1, "QUALITY GATE FAILED");
+    let json: Value = serde_json::from_slice(&json_scan(root.path(), &flags).stdout).unwrap();
+    assert_eq!(text.matches("a.rs  ·  2 findings").count(), 1, "{text}");
+    assert_eq!(text.matches("b.ts  ·  2 findings").count(), 1);
+    let rows: Vec<_> = text
+        .lines()
+        .filter(|line| line.contains("WARNING  "))
+        .collect();
+    let findings = json["findings"].as_array().unwrap();
+    let blocking = json["blocking"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), findings.len());
+    assert!(!blocking.contains(&json!(0)) && blocking.contains(&json!(1)));
+    for (index, row) in rows.iter().enumerate() {
+        assert!(row.contains(findings[index]["rule"].as_str().unwrap()));
+        assert_eq!(row.contains("[BLOCKING]"), blocking.contains(&json!(index)));
+    }
+    assert!(text.contains("Value 1, maximum 0") && text.contains("Target  c.ts"));
+    assert!(text.contains("Group related inputs."));
+    assert!(text.split_once("Summary").unwrap().1.contains("3 blocking"));
+}
+
+#[test]
+fn groups_keep_the_end_of_a_long_report_visible() {
+    let root = tempdir().unwrap();
+    let many = (0..60)
+        .map(|i| format!("const x{i}: any = 0;\n"))
+        .collect::<String>();
+    fs::write(root.path().join("多.ts"), many).unwrap();
+    let text = check_verdict(invoke(root.path(), &[]), 0, "FINDINGS DETECTED");
+    assert_eq!(text.matches("多.ts  ·  60 findings").count(), 1);
+    assert_eq!(text.matches("typescript.explicit-any").count(), 60);
+    assert!(text.contains("60:12  WARNING"));
+    assert!(!text.contains("[BLOCKING]"));
+}
+
+#[test]
+fn help_works_without_a_root_and_never_loads_project_settings() {
+    let root = tempdir().unwrap();
+    write_files(root.path(), &[("symplex.json", "SECRET")]);
+    for args in [&["--help"][..], &["scan", "--help"]] {
+        let result = Command::new(env!("CARGO_BIN_EXE_symplex"))
+            .current_dir(root.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success() && result.stderr.is_empty(),
+            "{result:?}"
+        );
+        let help = String::from_utf8(result.stdout).unwrap();
+        assert!(
+            help.lines()
+                .all(|line| !line.starts_with("--") && !line.starts_with("symplex ")),
+            "{help}"
+        );
+        for example in ["symplex scan . --local", "--mode strict", "--ci --git HEAD"] {
+            assert!(help.contains(example), "{help}");
+        }
+        assert!(!help.contains('\x1b') && !help.contains("SECRET"));
+        if args.len() == 1 {
+            assert!(help.contains("symplex scan --help") && help.contains("symplex --version"));
+        } else {
+            for item in [
+                "Files",
+                "Rules",
+                "Quality gates",
+                "Baselines",
+                "Output",
+                "--include",
+                "--exclude",
+                "--max-bytes",
+                "--rule",
+                "--severity",
+                "--forbid",
+                "--ci",
+                "--local",
+                "--mode",
+                "--baseline",
+                "--write-baseline",
+                "--git",
+                "--format",
+            ] {
+                assert!(help.contains(item), "{item}");
+            }
+        }
+    }
+}
+
+#[test]
+fn usage_errors_offer_a_correction_without_running_help() {
+    let root = tempdir().unwrap();
+    for (args, reason) in [
+        (&["scan"][..], "Missing scan directory"),
+        (&["scan", "--help", "extra"], "Missing scan directory"),
+        (&["scan", ".", "--git", "--help"], "--git requires a value"),
+        (
+            &["scan", "./nonexistent-dir", "--local"],
+            "cannot open scan root",
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_symplex"))
+            .current_dir(root.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let err = String::from_utf8(output.stderr).unwrap();
+        assert!(output.stdout.is_empty() && err.contains(reason), "{err}");
+        assert!(err.contains("symplex scan --help") && !err.contains("[--include"));
+        if args.len() > 2 && args[1] == "." {
+            assert!(!err.contains("To scan the current directory"));
+        }
+        if args == ["scan"] {
+            assert!(err.contains("symplex scan ."));
+        }
+    }
+}
+
+#[test]
+fn operation_errors_give_specific_recovery_steps() {
+    let root = tempdir().unwrap();
+    for (args, hint) in [
+        (&["--ci"][..], "--git REV or --baseline PATH"),
+        (&["--git", "absent"], "available locally"),
+        (&["--baseline", "missing.json"], "snapshot path"),
+        (&["--write-baseline", "missing/new.json"], "writable"),
+    ] {
+        let output = invoke(root.path(), args);
+        assert_eq!(output.status.code(), Some(3));
+        let err = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            err.contains(hint) && !err.contains("Evaluation incomplete ("),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn narrow_terminals_keep_help_and_closing_verdicts_in_view() {
+    for args in [&["--help"][..], &["scan", "--help"]] {
+        let help = String::from_utf8(run(args).stdout).unwrap();
+        for line in help.lines() {
+            assert!(line.chars().count() <= 60, "{line}");
+        }
+    }
+    let root = tempdir().unwrap();
+    write_files(root.path(), &[("view.ts", "const x: any = 0;")]);
+    let strict = check_verdict(
+        invoke(root.path(), &["--mode", "strict"]),
+        1,
+        "QUALITY GATE FAILED",
+    );
+    assert!(strict.lines().last().unwrap().chars().count() <= 60);
+    fs::write(root.path().join("bad.ts"), b"\xff").unwrap();
+    let partial = check_verdict(invoke(root.path(), &[]), 0, "ANALYSIS INCOMPLETE");
+    assert!(partial.lines().last().unwrap().chars().count() <= 60);
+}
+
+#[cfg(unix)]
+#[test]
+fn file_names_cannot_inject_terminal_styles_or_verdicts() {
+    let root = tempdir().unwrap();
+    write_files(
+        root.path(),
+        &[("x\nPASSED\x1b[32m.ts", "const x: any = 0;")],
+    );
+    let text = check_verdict(invoke(root.path(), &[]), 0, "FINDINGS DETECTED");
+    assert!(text.contains(r"x\nPASSED\u{1b}[32m.ts"), "{text}");
+    assert!(!text.contains('\x1b') && !text.contains("\nPASSED"));
 }

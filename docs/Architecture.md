@@ -55,5 +55,6 @@ For example, a TSX component calls an imported `useState` inside an `if`. The pa
 - [009 — Explicit repository dependency graph](decisions/009-Dependency-Graph.md)
 - [010 — Local scans and agent reports](decisions/010-Local-Scans.md)
 - [011 — Finding identity and baseline operations](decisions/011-Quality-Gates.md)
+- [012 — Terminal reports and help](decisions/012-Terminal-Reports.md)
 
 When a decision changes, link the superseding record from the earlier one and update the affected tasks and specifications.

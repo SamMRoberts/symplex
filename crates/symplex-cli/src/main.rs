@@ -1,7 +1,9 @@
 //! Local and CI scans, baseline operations and version reporting.
+mod help;
 mod inputs;
 mod json;
 mod outcome;
+mod style;
 mod text;
 
 use inputs::{Format, Prepared};
@@ -16,7 +18,6 @@ use symplex_analysis::GateStatus;
 
 const USAGE_ERROR: u8 = 2;
 const SCAN_ERROR: u8 = 3;
-const USAGE: &str = "Usage: symplex --version | symplex scan ROOT [--include GLOB] [--exclude GLOB] [--max-bytes N] [--rule ID=VALUE] [--severity ID=LEVEL] [--forbid FROM=TO] [--format text|json] [--ci | --local] [--mode advisory|strict|regression|ratcheting] [--baseline PATH | --git REV | --write-baseline PATH]";
 
 fn main() -> ExitCode {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
@@ -24,10 +25,19 @@ fn main() -> ExitCode {
         println!("symplex {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+    if args == ["--help"] || args == ["scan", "--help"] {
+        return match help::show(args.len() == 2) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Cannot display help: {error}");
+                ExitCode::from(SCAN_ERROR)
+            }
+        };
+    }
     let prepared = match parse(&args) {
         Ok(prepared) => prepared,
         Err(e) => {
-            eprintln!("{e}\n{USAGE}");
+            help::usage_error(&e, &args);
             return ExitCode::from(USAGE_ERROR);
         }
     };
@@ -41,11 +51,17 @@ fn main() -> ExitCode {
 }
 
 fn parse(args: &[OsString]) -> Result<Prepared, String> {
-    let [command, root, flags @ ..] = args else {
-        return Err("expected a command and scan root".into());
+    let [command, rest @ ..] = args else {
+        return Err("Missing command".into());
     };
-    if command != "scan" || root.to_string_lossy().starts_with("--") {
-        return Err("expected scan followed by a directory".into());
+    if command != "scan" {
+        return Err("Expected scan, --help or --version".into());
+    }
+    let [root, flags @ ..] = rest else {
+        return Err("Missing scan directory".into());
+    };
+    if root.to_string_lossy().starts_with("--") {
+        return Err("Missing scan directory before the options".into());
     }
     let flags = flags
         .iter()

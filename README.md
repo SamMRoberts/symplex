@@ -68,13 +68,34 @@ cargo build --release --locked -p symplex-cli
 
 ## Run Symplex
 
-From the root of the project you want to scan, run the following.
+Run `symplex --help` for a quick start or `symplex scan --help` for options and examples. To check the current project, run this command from its root.
 
 ```sh
 symplex scan . --local
 ```
 
-Replace `.` with any directory path to choose a different scan root. Symplex discovers `.rs`, `.ts`, and `.tsx` files and skips common dependency and build directories such as `node_modules` and `target`. The default text report shows findings with file locations and rule IDs, followed by a summary.
+Replace `.` with any directory path to choose a different scan root. Symplex discovers `.rs`, `.ts`, and `.tsx` files and skips common dependency and build directories such as `node_modules` and `target`. The text report opens and closes with the result. Each file has a heading followed by its findings in source order. Look for `[BLOCKING]` to see which warnings failed a quality gate.
+
+For example, a strict scan of a Git repository with two files and one blocking warning might print the following.
+
+```text
+QUALITY GATE FAILED  ·  1 blocking warning
+
+view.ts  ·  1 finding
+  1:10  WARNING  typescript.explicit-any  [BLOCKING]
+    Explicit any weakens type checking.
+    Use a precise type or narrow unknown.
+
+Summary
+  Files       2 complete, 0 incomplete, 0 failed, 1 excluded
+  Results     1 finding, 1 blocking
+  Graph       0 edges, 0 unresolved references
+  Gate        Failed (strict)
+
+QUALITY GATE FAILED  Fix marked warnings and rerun the scan.
+```
+
+Set `NO_COLOR=1` to turn off terminal styling. Redirected streams use plain text. **If a script reads the previous text layout, switch it to `--format json`.** The JSON schema and scan exit codes are unchanged.
 
 Local scans default to advisory mode. Check the summary for partial coverage even if the command exits successfully. In JSON, inspect `coverage.complete` and `diagnostics`. See the [report and option reference](docs/specifications/Reporting.md).
 

@@ -17,6 +17,12 @@ Run `cargo test --locked -p symplex-cli --test cli` for the [compiled CLI tests]
 
 Run `cargo test --locked -p symplex-analysis --test gates` for the [gate table and matching cases](../crates/symplex-analysis/tests/gates.rs). Run `cargo test --locked -p symplex-cli --test baselines` with Git on PATH for [snapshot, Git and enforcement cases](../crates/symplex-cli/tests/baselines.rs). The fixtures create disposable repositories, control the CI environment per process and compare the original HEAD, index bytes and working files after reads. No remote is required.
 
+### Terminal review
+
+For [CLI1–CLI5](Development-Plan.md#cli-terminal-reports-and-help), review both help screens and a local scan at 60 and 80 columns. Use a long path and enough findings to scroll. Check that a user reading only the last screen can identify the result and next step. Verify a partial scan and a failed gate separately.
+
+Repeat with `NO_COLOR=1` and with stdout and stderr redirected independently. Check that only terminal streams receive styling. Compare the results with `--format json` and verify `--version` stays plain. Use the compiled CLI and baseline suites above for coverage, ordering, blockers and exits.
+
 ## Release checks and recovery
 
 Run the offline [release tests](../.github/scripts/test_release.py) from the repository root with Python 3.9 or later. They use temporary archives and simulate GitHub responses, including moved tags, existing releases and interrupted uploads.
