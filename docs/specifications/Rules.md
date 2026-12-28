@@ -4,6 +4,8 @@
 
 For example, set `options.limits.parameters = Some(0)` on `RuleOptions::default()`. Checking `fn read(x: X) { x.unwrap(); }` then yields a parameter warning for the function (1 above a maximum of 0) and an informational review of `x.unwrap()`. Setting `options.unwrap = false` leaves only the parameter warning. The [library example](../../crates/symplex-analysis/src/rules.rs) runs as a doctest.
 
+The CLI's [complexity-only option](Reporting.md#complexity-only-scans) enables two limits for one scan and skips the syntax and architecture checks. Library defaults stay the same.
+
 ## Rule contract
 
 Use [`RuleId::as_str`](../../crates/symplex-core/src/findings.rs) for the stable ID. Its prefix names the category. Each finding includes the primary path and half-open UTF-8 byte span, enclosing declaration or anonymous callable span when present, severity, confidence, typed evidence and an actionable message. Order findings by primary start, end, then stable ID within the input. Use the matching source revision to read names and follow [declaration scopes](Symbols.md#declarations-and-scopes). Keep [baseline identities](Quality-Gates.md) independent of localized wording and line numbers.
