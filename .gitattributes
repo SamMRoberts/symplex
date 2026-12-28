@@ -1,0 +1,2 @@
+# The baseline compatibility test compares this fixture byte for byte.
+/crates/symplex-cli/tests/fixtures/pre_registry.json text eol=lf
