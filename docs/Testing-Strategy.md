@@ -32,19 +32,41 @@ python3 -B .github/scripts/test_release.py
 actionlint .github/workflows/release.yml
 ```
 
-The second command requires [actionlint](https://github.com/rhysd/actionlint). Once [Release Symplex](../.github/workflows/release.yml) is on the default branch, start a manual run. Check that all four native jobs pass, four downloads appear and the draft job is skipped. Each job runs the workspace tests, builds the optimized CLI, extracts its archive, compares the license and version, and checks that a local advisory scan fully analyzes one Rust file.
+The second command requires [actionlint](https://github.com/rhysd/actionlint). The Python suite needs Git on PATH. It exercises atomic pushes against disposable local repositories and checks release recovery with simulated GitHub responses.
 
-Before tagging, set `[workspace.package].version` in the root `Cargo.toml` to an unused release version and run `cargo check --workspace` to refresh `Cargo.lock`. Verify the intended tag locally from the repository root (replace the example version).
+### Choose a release path
+
+Open [Release Symplex](https://github.com/SamMRoberts/symplex/actions/workflows/release.yml) and select **Run workflow**. For a version change, choose `main`. The example versions below assume the workspace starts at `0.2.1`.
+
+| Choice | Result | Repository changes |
+| --- | --- | --- |
+| Build only (default) | Packages the selected revision | None, even on a tag |
+| Patch | `0.2.2` | Version commit, tag and draft |
+| Minor | `0.3.0` | Version commit, tag and draft |
+| Major | `1.0.0` | Version commit, tag and draft |
+
+Each platform tests the same source tree, builds the optimized CLI, checks the extracted license and version, and scans a Rust fixture. Check that **Build only** produces [four downloadable archives](../README.md#package-a-release) and skips the draft job.
+
+For a bump, the workflow updates the shared version in `Cargo.toml` and the four workspace entries in `Cargo.lock`. After all four builds pass, the final job pushes the tested commit and matching tag together. This requires permission to write contents and repository rules that allow the Actions bot to update both refs. If `main` advanced or the tag is taken, inspect the conflict before starting a new run. Never move an existing tag to retry.
+
+### Push a version tag manually
+
+Set `[workspace.package].version` in the root manifest, run `cargo check --workspace`, review the lockfile and commit both files. From that clean commit, replace the example tag below with the intended unused tag and run the local preflight.
 
 ```sh
-GITHUB_EVENT_NAME=push GITHUB_REF=refs/tags/v0.2.1 GITHUB_OUTPUT=/dev/null python3 -B .github/scripts/release.py prepare
+GITHUB_EVENT_NAME=push GITHUB_REF=refs/tags/v0.2.2 GITHUB_OUTPUT=/dev/null python3 -B .github/scripts/release.py prepare
 ```
 
-Commit both files and tag that commit. Retrying an existing tag builds the original commit with its original version.
+Push the matching tag on that commit. A `v*` tag push checks the tagged CLI version before building. It never changes the version or moves the tag. Both release paths leave a draft. Review the four assets and notes in **Releases** before publishing manually.
 
-On the next version tag push, check that the draft has the [four expected files](../README.md#package-a-release) and remains unpublished. The workflow rejects a version mismatch before building and checks that the tag still points to the build commit before creating the draft.
+### Recover an interrupted release
 
-If a build fails, fix the cause before retrying. If an upload fails, inspect **Releases** for a partial draft. Compare it with the artifacts from that run and complete missing uploads from the same run before publishing. A rerun stops when a draft or published release already exists for the tag. It never replaces release assets.
+- **Before validation finishes**, retry a transient failure from the original Actions run. Failed checks leave a requested bump unapplied. A manually pushed tag already exists and stays in place.
+- **After tagging or a partial upload**, choose **Re-run failed jobs** on the original run. A full rerun also recognizes the saved `release-run.json` artifact. Keep the hidden run marker in the draft notes until verification finishes. A new dispatch has a different run ID and cannot resume the draft.
+- **During recovery**, the job verifies the tag, commit, original artifact IDs and checksums. It uploads only missing packages and leaves a complete matching draft alone. The record is an Actions artifact and never ships as a release asset.
+- **If recovery stops**, inspect the original run and draft. Expired evidence, a moved tag, an unrelated or published release, and conflicting or unfinished assets require manual review. Do not mix packages from different builds or publish an unverified draft.
+
+Use an isolated test repository to exercise a real bump, manual tag and interrupted upload. Confirm a retry preserves the commit, tag, existing asset IDs and notes. Keep production release tests on **Build only**.
 
 ## Red, green, refactor
 

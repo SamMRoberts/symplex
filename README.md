@@ -197,5 +197,6 @@ symplex scan . --ci --baseline symplex-baseline.json
 - [Rust library entry point](crates/symplex-analysis/src/lib.rs) for embedding the engine.
 - [Architecture](docs/Architecture.md), [development plan](docs/Development-Plan.md), and [contributor instructions](AGENTS.md).
 - [Testing and release checks](docs/Testing-Strategy.md).
+- [Prepare a draft release](docs/Testing-Strategy.md#choose-a-release-path) with **Patch**, **Minor** or **Major** on `main`, or push a matching version tag. **Build only** creates packages without changing the repository.
 
 Licensed under the [MIT License](LICENSE).
