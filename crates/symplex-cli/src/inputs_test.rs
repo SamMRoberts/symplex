@@ -12,7 +12,7 @@ fn discovery_prunes_and_bounds_sources_inside_root() {
         fs::write(dir.join(name).join("file.ts"), b"1234").unwrap();
     }
     fs::write(dir.join("big.rs"), b"12345").unwrap();
-    fs::write(dir.join("other.py"), b"1234").unwrap();
+    fs::write(dir.join("other.rb"), b"1234").unwrap();
     fs::write(dir.join("src/test.tsx"), b"1234").unwrap();
     let scan = prepare(dir, &["--exclude", "**/test.tsx", "--max-bytes", "4"]).unwrap();
     let get = |name| &scan.inputs[&LogicalPath::new(name).unwrap()];
@@ -24,7 +24,7 @@ fn discovery_prunes_and_bounds_sources_inside_root() {
         "node_modules",
         "dist",
         "build",
-        "other.py",
+        "other.rb",
         "src/test.tsx",
     ] {
         assert_eq!(get(name), &Input::Excluded);

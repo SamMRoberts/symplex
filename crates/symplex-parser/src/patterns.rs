@@ -43,7 +43,16 @@ impl LocalFacts {
             duplicates.observe(node, text, owner)?;
         }
         match node.kind() {
-            "number" | "integer_literal" | "float_literal" | "string" | "string_literal"
+            "int_literal"
+            | "interpreted_string_literal"
+            | "rune_literal"
+            | "integer"
+            | "float"
+            | "number"
+            | "integer_literal"
+            | "float_literal"
+            | "string"
+            | "string_literal"
             | "raw_string_literal" => {
                 if let Some(literals) = &mut self.literals {
                     literals.extend(logic_literal(node, text)?);
@@ -58,7 +67,8 @@ impl LocalFacts {
                     });
                 }
             }
-            "block" | "statement_block" | "switch_case" | "switch_default" => {
+            "statement_list" | "block" | "statement_block" | "switch_section" | "switch_case"
+            | "switch_default" => {
                 if let Some(owner) = owner {
                     self.sequences.push(sequence(node, owner, text)?);
                 }
@@ -66,6 +76,36 @@ impl LocalFacts {
             _ => self.declaration(node, text, lang, owner, in_test)?,
         }
         Ok(())
+    }
+
+    fn observe_static(&mut self, node: Node<'_>, site: Site) {
+        if node
+            .named_children(&mut node.walk())
+            .any(|n| n.kind() == "mutable_specifier")
+        {
+            self.mutable_globals.push(site);
+        }
+    }
+
+    fn csharp_variable(&mut self, node: Node<'_>, text: &str, site: Site) {
+        let Some(stmt) = node.parent().and_then(|x| x.parent()) else {
+            return;
+        };
+        match stmt.kind() {
+            "local_declaration_statement" if site.owner.is_some() => {
+                self.private_bindings.push(site)
+            }
+            "field_declaration" => {
+                let modifier = |s: &str| {
+                    stmt.named_children(&mut stmt.walk())
+                        .any(|n| n.kind() == "modifier" && &text[n.byte_range()] == s)
+                };
+                if modifier("static") && !modifier("readonly") && !modifier("const") {
+                    self.mutable_globals.push(site);
+                }
+            }
+            _ => {}
+        }
     }
 
     fn declaration(
@@ -90,12 +130,11 @@ impl LocalFacts {
         };
         let site = |target| checked_span(target, text).map(|span| Site { span, owner });
         if node.kind() == "static_item" {
-            if node
-                .named_children(&mut node.walk())
-                .any(|n| n.kind() == "mutable_specifier")
-            {
-                self.mutable_globals.push(site(name)?);
-            }
+            self.observe_static(node, site(name)?);
+            return Ok(());
+        }
+        if lang == Language::CSharp {
+            self.csharp_variable(node, text, site(name)?);
             return Ok(());
         }
         if mutable_module_variable(node) {
@@ -223,12 +262,19 @@ pub(crate) fn executable(n: Node<'_>) -> bool {
 }
 
 fn sequence(node: Node<'_>, owner: ByteSpan, source: &str) -> Result<Sequence, SpanError> {
-    let mut statements = vec![];
+    let mut statements: Vec<Statement> = vec![];
     let case = node.child_by_field_name("value");
     for child in node
         .named_children(&mut node.walk())
         .filter(|n| executable(*n) && Some(*n) != case)
     {
+        // A Go goto can enter here even when the preceding statement exits.
+        if node.kind() == "statement_list"
+            && child.kind() == "labeled_statement"
+            && let Some(previous) = statements.last_mut()
+        {
+            previous.exits = false;
+        }
         statements.push(Statement {
             span: checked_span(child, source)?,
             exits: exits(child),
@@ -250,7 +296,7 @@ pub(crate) fn always_exits(node: Node<'_>, allow_jump: bool) -> bool {
             return false;
         }
         match n.kind() {
-            "return_statement" | "throw_statement" | "return_expression" => {}
+            "raise_statement" | "return_statement" | "throw_statement" | "return_expression" => {}
             "break_statement"
             | "break_expression"
             | "continue_statement"
@@ -265,7 +311,7 @@ pub(crate) fn always_exits(node: Node<'_>, allow_jump: bool) -> bool {
                 };
                 pending.push(inner);
             }
-            "statement_block" | "block" => {
+            "statement_list" | "statement_block" | "block" => {
                 let Some(last) = last_statement(n) else {
                     return false;
                 };
@@ -388,6 +434,20 @@ pub struct Block {
     pub statements: Vec<ByteSpan>,
 }
 
+fn simple_parameter(n: Node<'_>) -> Option<Node<'_>> {
+    if !matches!(
+        n.parent()?.kind(),
+        "closure_parameters" | "formal_parameters"
+    ) {
+        return None;
+    }
+    match n.kind() {
+        "identifier" => Some(n),
+        "assignment_pattern" => n.child_by_field_name("left"),
+        _ => None,
+    }
+}
+
 impl DuplicateFacts {
     fn observe(
         &mut self,
@@ -396,19 +456,30 @@ impl DuplicateFacts {
         owner: Option<ByteSpan>,
     ) -> Result<(), SpanError> {
         if let Some(owner) = owner
-            && matches!(n.kind(), "block" | "statement_block")
+            && matches!(n.kind(), "block" | "statement_block" | "statement_list")
         {
             let statements = n
                 .named_children(&mut n.walk())
-                .filter(|c| !c.is_extra())
+                .filter(|c| !c.is_extra() && c.kind() != "statement_list")
                 .map(|s| checked_span(s, text))
                 .collect::<Result<Vec<_>, _>>()?;
             if !statements.is_empty() {
                 self.blocks.push(Block { owner, statements });
             }
         }
-        if matches!(n.kind(), "arrow_function" | "closure_expression")
-            && let Some(body) = n.child_by_field_name("body")
+        if n.kind() == "arrow_expression_clause"
+            && let Some(owner) = owner
+            && let Some(body) = n.named_child(0)
+        {
+            self.blocks.push(Block {
+                owner,
+                statements: vec![checked_span(body, text)?],
+            });
+        }
+        if matches!(
+            n.kind(),
+            "lambda" | "arrow_function" | "closure_expression" | "lambda_expression"
+        ) && let Some(body) = n.child_by_field_name("body")
             && !matches!(body.kind(), "block" | "statement_block")
         {
             self.blocks.push(Block {
@@ -430,25 +501,29 @@ impl DuplicateFacts {
             "let_declaration" | "parameter" | "required_parameter" | "optional_parameter" => n
                 .child_by_field_name("pattern")
                 .or_else(|| n.child_by_field_name("name")),
+            "implicit_parameter" => Some(n),
             "arrow_function" => n.child_by_field_name("parameter"),
-            "identifier" if n.parent().is_some_and(|p| p.kind() == "closure_parameters") => Some(n),
-            "call_expression" | "new_expression" => {
-                let callee = n
-                    .child_by_field_name("function")
-                    .or_else(|| n.child_by_field_name("constructor"));
-                self.fixed
-                    .extend(callee.map(|f| checked_span(f, text)).transpose()?);
-                None
-            }
-            "shorthand_property_identifier" | "shorthand_field_identifier" => {
-                self.fixed.push(checked_span(n, text)?);
-                None
-            }
-            _ => None,
+            "identifier" | "assignment_pattern" => simple_parameter(n),
+            _ => return self.fixed_name(n, text),
         };
-        if let Some(name) = binding.filter(|b| b.kind() == "identifier") {
+        if let Some(name) =
+            binding.filter(|b| matches!(b.kind(), "identifier" | "implicit_parameter"))
+        {
             self.bindings.push(checked_span(name, text)?);
         }
+        Ok(())
+    }
+
+    fn fixed_name(&mut self, n: Node<'_>, text: &str) -> Result<(), SpanError> {
+        let name = match n.kind() {
+            "call" | "invocation_expression" | "call_expression" | "new_expression" => n
+                .child_by_field_name("function")
+                .or_else(|| n.child_by_field_name("constructor")),
+            "shorthand_property_identifier" | "shorthand_field_identifier" => Some(n),
+            _ => None,
+        };
+        self.fixed
+            .extend(name.map(|f| checked_span(f, text)).transpose()?);
         Ok(())
     }
 }

@@ -238,6 +238,198 @@ impl Rule for GraphRule {
 // Register each built-in once, grouped by the input its check needs.
 pub(super) static SYNTAX: &[SyntaxRule] = &[
     SyntaxRule {
+        id: RuleId::GoDeferInLoop,
+        check: super::go::defer_in_loop,
+        option: SyntaxOption::Toggle(|o| &mut o.go_defer_in_loop),
+        metadata: RuleMetadata::review(
+            "A defer inside a loop runs when the function returns. Check for accumulated resources.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoDeferTimeSince,
+        check: super::go::defer_time_since,
+        option: SyntaxOption::Toggle(|o| &mut o.go_defer_time_since),
+        metadata: RuleMetadata::warning(
+            "Deferred arguments are evaluated immediately. Measure elapsed time inside a deferred closure.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoDotImport,
+        check: super::go::dot_import,
+        option: SyntaxOption::Toggle(|o| &mut o.go_dot_import),
+        metadata: RuleMetadata::review(
+            "A dot import hides the origin of package names. Consider a qualified import.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoNegativeChannelSize,
+        check: super::go::negative_channel_size,
+        option: SyntaxOption::Toggle(|o| &mut o.go_negative_channel_size),
+        metadata: RuleMetadata::warning(
+            "A channel cannot have a negative buffer size. Use a nonnegative capacity.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoNegativeSliceBound,
+        check: super::go::negative_slice_bound,
+        option: SyntaxOption::Toggle(|o| &mut o.go_negative_slice_bound),
+        metadata: RuleMetadata::warning(
+            "A slice bound cannot be a negative constant. Check the range before slicing.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoPanicCall,
+        check: super::go::panic_call,
+        option: SyntaxOption::Toggle(|o| &mut o.go_panic_call),
+        metadata: RuleMetadata::review(
+            "Review whether this panic can be handled with a returned error.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoPrintCall,
+        check: super::go::print_call,
+        option: SyntaxOption::Toggle(|o| &mut o.go_print_call),
+        metadata: RuleMetadata::review(
+            "Built-in print and println are debugging aids. Check whether this output belongs in production.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::GoSleepDuration,
+        check: super::go::sleep_duration,
+        option: SyntaxOption::Toggle(|o| &mut o.go_sleep_duration),
+        metadata: RuleMetadata::review(
+            "An integer passed to time.Sleep is measured in nanoseconds. Check whether a duration unit is missing.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonAssertTuple,
+        check: super::python::assert_tuple,
+        option: SyntaxOption::Toggle(|o| &mut o.python_assert_tuple),
+        metadata: RuleMetadata::warning(
+            "A nonempty tuple is always truthy. Use assert condition, message without surrounding parentheses.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonBareExcept,
+        check: super::python::bare_except,
+        option: SyntaxOption::Toggle(|o| &mut o.python_bare_except),
+        metadata: RuleMetadata::review(
+            "A bare except also catches process exits and interrupts. Catch the expected exception types.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonCallDefault,
+        check: super::python::call_default,
+        option: SyntaxOption::Toggle(|o| &mut o.python_call_default),
+        metadata: RuleMetadata::review(
+            "A default call runs at definition time. Check whether each invocation needs a fresh result.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonLiteralIdentity,
+        check: super::python::literal_identity,
+        option: SyntaxOption::Toggle(|o| &mut o.python_literal_identity),
+        metadata: RuleMetadata::warning(
+            "Identity comparison with a literal can depend on object reuse. Compare values with == or !=.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonMutableDefault,
+        check: super::python::mutable_default,
+        option: SyntaxOption::Toggle(|o| &mut o.python_mutable_default),
+        metadata: RuleMetadata::review(
+            "A mutable default is shared across calls. Use a sentinel and create the collection inside the function.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonPrintCall,
+        check: super::python::print_call,
+        option: SyntaxOption::Toggle(|o| &mut o.python_print_call),
+        metadata: RuleMetadata::review(
+            "This print call writes directly to a stream. Check whether it is intentional output or debugging.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonRaiseNotImplemented,
+        check: super::python::raise_not_implemented,
+        option: SyntaxOption::Toggle(|o| &mut o.python_raise_not_implemented),
+        metadata: RuleMetadata::warning(
+            "Raising the NotImplemented sentinel causes a TypeError. Raise NotImplementedError or return the sentinel.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonSingletonComparison,
+        check: super::python::singleton_comparison,
+        option: SyntaxOption::Toggle(|o| &mut o.python_singleton_comparison),
+        metadata: RuleMetadata::review(
+            "Equality with None can invoke custom comparison code. Consider is None or is not None.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpAsyncVoid,
+        check: super::csharp::async_void,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_async_void),
+        metadata: RuleMetadata::review(
+            "An async void method cannot be awaited. Return Task unless a void signature is required.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpBrokenNullChain,
+        check: super::csharp::broken_null_chain,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_broken_null_chain),
+        metadata: RuleMetadata::review(
+            "Parentheses interrupt conditional access. Check for null before continuing the chain.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpHttpClientLoop,
+        check: super::csharp::http_client_loop,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_http_client_loop),
+        metadata: RuleMetadata::review(
+            "Repeated HTTP client construction can exhaust connections. Reuse a client or use a factory.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpMissingDisposal,
+        check: super::csharp::missing_disposal,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_missing_disposal),
+        metadata: RuleMetadata::review(
+            "This local stream has no visible cleanup. Check ownership and consider a using declaration.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpNullDereference,
+        check: super::csharp::null_dereference,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_null_dereference),
+        metadata: RuleMetadata::warning(
+            "The null branch dereferences the checked value. Return early or use a safe fallback.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpRethrow,
+        check: super::csharp::rethrow,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_rethrow),
+        metadata: RuleMetadata::warning(
+            "Rethrowing the caught exception resets its stack trace. Use a bare throw to preserve it.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpReturnDisposed,
+        check: super::csharp::return_disposed,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_return_disposed),
+        metadata: RuleMetadata::warning(
+            "The returned stream is disposed before the caller receives it. Transfer ownership or return the data instead.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpSharedLock,
+        check: super::csharp::shared_lock,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_shared_lock),
+        metadata: RuleMetadata::review(
+            "Other code can lock this object. Use a dedicated private lock.",
+        ),
+    },
+    SyntaxRule {
         id: RuleId::SelfAssignment,
         check: super::state::self_assignment,
         option: SyntaxOption::Toggle(|o| &mut o.self_assignment),

@@ -60,7 +60,7 @@ pub enum ImportKind {
 pub struct Import {
     pub kind: ImportKind,
     pub span: ByteSpan,
-    /// Quoted module specifier or Rust use argument.
+    /// Module specifier, namespace or Rust use argument.
     pub source: ByteSpan,
     pub name: Option<ByteSpan>,
     pub alias: Option<ByteSpan>,

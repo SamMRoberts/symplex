@@ -29,7 +29,7 @@ impl SyntaxFacts {
         if rust {
             self.rust_imports(path, source, base)?;
         } else if let Some(clause) = child(node, "import_clause") {
-            self.ts_imports(clause, source, base)?;
+            self.script_imports(clause, source, base)?;
         } else {
             self.imports.push(base);
         }
@@ -97,7 +97,7 @@ impl SyntaxFacts {
         Ok(())
     }
 
-    fn ts_imports(
+    fn script_imports(
         &mut self,
         clause: Node<'_>,
         source: &str,

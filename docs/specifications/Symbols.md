@@ -17,10 +17,15 @@ Invalid UTF-8 produces a file-level `InvalidUtf8` diagnostic before span constru
 | Extension | Grammar | Minimum fixture |
 | --- | --- | --- |
 | `.rs` | Rust | A generic function and two methods with the same name in different implementations |
+| `.js`, `.mjs`, `.cjs` | JavaScript | ES modules, CommonJS, methods and destructuring |
+| `.jsx` | JavaScript with JSX | React components, nested elements and hooks |
 | `.ts` | TypeScript | A type assertion such as `<User>value` and an exported arrow function |
+| `.go` | Go | Functions, methods, interfaces, generics, package imports, range variables and function literals |
+| `.py`, `.pyi` | Python | Decorated async methods, aliases, relative imports, comprehensions, lambdas and type stubs |
+| `.cs` | C# | File-scoped namespaces, partial classes, records, local functions and lambdas |
 | `.tsx` | TSX | A component returning `<User />` and a hook call |
 
-The [TypeScript grammar crate](https://docs.rs/tree-sitter-typescript/latest/tree_sitter_typescript/) includes both dialects. [The parser](../../crates/symplex-parser/src/lib.rs) selects by exact, case-sensitive extension. Unsupported file types are outside discovery scope. An unsupported explicit path returns `ParseError::UnsupportedExtension`. Inputs larger than `u32::MAX` bytes exceed Tree-sitter's byte range and return `ParseError::InputTooLarge`.
+The JavaScript grammar accepts JSX in all four JavaScript extensions. TypeScript annotations in JavaScript can produce recovery diagnostics. The [TypeScript grammar crate](https://docs.rs/tree-sitter-typescript/latest/tree_sitter_typescript/) includes both dialects. [The parser](../../crates/symplex-parser/src/lib.rs) selects by exact, case-sensitive extension. Unsupported file types are outside discovery scope. An unsupported explicit path returns `ParseError::UnsupportedExtension`. Inputs larger than `u32::MAX` bytes exceed Tree-sitter's byte range and return `ParseError::InputTooLarge`.
 
 The parser compiles `(identifier) @identifier` separately against each selected grammar. It returns the checked byte ranges of non-missing matches in source order. A successful query can yield an empty vector. A query compilation failure returns `ParseError::Query` with the path and language.
 
@@ -32,17 +37,24 @@ Use [`symplex_analysis::analyze(LogicalPath, &[u8])`](../../crates/symplex-analy
 
 ### Declarations and scopes
 
-The declaration span identifies a declaration within one input. Follow `scope` to the enclosing declaration span to reconstruct the qualified name. Rust implementations use the written type as their name, so `impl A` and `impl B` can both declare `run`. The signature ends before the body, with trailing whitespace removed. Bodyless items use the entire declaration. Visibility records explicit Rust and TypeScript modifiers.
+The declaration span identifies a declaration within one input. Follow `scope` to the enclosing declaration span to reconstruct the qualified name. Rust implementations use the written type as their name, so `impl A` and `impl B` can both declare `run`. The signature ends before the body, with trailing whitespace removed. Bodyless items use the entire declaration. Visibility records explicit Rust, C# and TypeScript modifiers.
 
-Rust covers modules, structs, enums, unions, traits, implementations, type aliases, constants, statics, functions and methods. Both TypeScript dialects cover named modules, classes, interfaces, enums, type aliases, functions, methods and simple variable declarators. A directly bound arrow or function expression uses its variable name and declarator range. For `export const run = () => read();`, the signature is `run = () =>` and the separate export range covers the full statement.
+Go records the package clause as a module, named types, aliases, interface methods, receiver methods, functions and individual variable and constant names. Uppercase initial letters mark exports. Grouped bindings use individual name spans and share the statement signature. Track parameters, receivers, local declarations, short declarations and range bindings structurally. Selector calls record a receiver. Import aliases bind explicitly. Without an alias the last path segment is a lexical candidate, which can differ from the declared package name. No type inference or cross-file binding is assumed. See [Go modules](Metrics.md#go-modules).
+
+Python records classes, functions, methods and first simple assignment declarations. Decorated methods keep their class scope. Function and lambda scopes contain parameter and local bindings across branches. Comprehensions have a separate lexical extent. Calls record direct, attribute and dynamic forms. An import records each specifier with its module and optional alias. Future features introduce no local binding. See [Python projects](Metrics.md#python-projects) for import resolution.
+
+C# maps namespaces to modules, records to classes, fields and properties to variable records, and constructors and operators to methods. Explicit accessors, local functions and lambdas retain their own execution boundaries. A `using` directive records the target and optional alias. Method overloads may share a name. Binding candidates alone do not identify a runtime target. See [project resolution](Metrics.md#c-projects).
+
+Rust covers modules, structs, enums, unions, traits, implementations, type aliases, constants, statics, functions and methods. JavaScript and JSX cover classes, functions, methods, simple variables and bound arrow functions. Both TypeScript dialects cover named modules, classes, interfaces, enums, type aliases, functions, methods and simple variable declarators. A directly bound arrow or function expression uses its variable name and declarator range. For `export const run = () => read();`, the signature is `run = () =>` and the separate export range covers the full statement.
 
 A damaged callable is skipped along with its parameters and body. A module, implementation, trait, class or interface with an intact header can still scope reliable siblings of a broken member. Always inspect coverage before interpreting missing records.
 
 ### References, calls and module syntax
 
 - Record each use and call once per source occurrence, including repeated calls at distinct locations. A call carries the callee, full invocation range, enclosing callable and optional receiver. Anonymous callbacks use their own callable span. File-level uses have no caller.
-- Rust `use` leaves retain the shared use argument, including grouped paths. Explicitly visible uses also produce re-exports. TypeScript records static named, default, namespace and side-effect imports, direct exports, export lists and re-exports. Aliases have their own name ranges.
-- `Target::Binding` points to a local name span, including a visible parameter, variable or import alias. Type-only imports do not bind runtime calls. Rust `let` shadowing begins after the initializer. TypeScript `var` uses the function scope. Multiple bindings in the same scope remain candidates.
+- Rust `use` leaves retain the shared use argument, including grouped paths. Explicitly visible uses also produce re-exports. JavaScript and TypeScript record static named, default, namespace and side-effect imports, direct exports, export lists and re-exports. Aliases have their own name ranges.
+- For JavaScript, recognize a direct `require` call with one string literal, including simple variable bindings and named object destructuring with aliases. Record direct `exports.name`, `module.exports` and `module.exports.name` assignments. Suppress CommonJS evidence where a local binding shadows the corresponding name.
+- `Target::Binding` points to a local name span, including a visible parameter, variable or import alias. Type-only imports do not bind runtime calls. Rust `let` shadowing begins after the initializer. JavaScript and TypeScript `var` use the function scope. Multiple bindings in the same scope remain candidates.
 - In `store.get(id)`, the written receiver is `store`. Even a single matching method is only a candidate. With no supported target evidence, the observed use remains `Target::Unknown`.
 
 ### React evidence

@@ -82,7 +82,32 @@ pub(crate) fn scopes(analysis: &Analysis, source: &str) -> BTreeMap<ByteSpan, [u
             d.name
         };
         hash.update(&source[name.start()..name.end()]);
+        if analysis.language == crate::Language::CSharp
+            && matches!(d.kind, DeclarationKind::Method | DeclarationKind::Function)
+            && let Some(sig) = d.signature
+        {
+            hash.update(csharp_signature(&source[sig.start()..sig.end()]));
+        }
         scopes.insert(d.span, hash.finalize().into());
     }
     scopes
+}
+
+// Keep word boundaries ("Foo a" and "Fo oa") while ignoring spacing around punctuation.
+fn csharp_signature(header: &str) -> String {
+    let mut result = String::with_capacity(header.len());
+    let mut space = false;
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    for c in header.chars() {
+        if c.is_whitespace() {
+            space = true;
+            continue;
+        }
+        if space && word(c) && result.ends_with(word) {
+            result.push(' ');
+        }
+        result.push(c);
+        space = false;
+    }
+    result
 }

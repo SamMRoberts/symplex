@@ -9,7 +9,9 @@ const EXAMPLES: &str = "  symplex scan . --local
 const OPTIONS: &[(&str, &str)] = &[
     (
         "Files",
-        "  --include GLOB       Select matching files, e.g. '**/*.rs'
+        "  JavaScript includes .js, .jsx, .mjs and .cjs.
+  TypeScript includes .ts and .tsx.
+  --include GLOB       Select matching files, e.g. '**/*.rs'
   --exclude GLOB       Skip matching files or directories
   --max-bytes N        1 to 16777216 bytes per file
                        Default 1048576 (1 MiB)",
@@ -54,6 +56,30 @@ const OPTIONS: &[(&str, &str)] = &[
     quality.catch-all       quality.exception-control-flow
     quality.busy-wait          quality.loop-string-concat
     rust.forced-unwrap
+  Go warnings
+    go.defer-time-since=on     go.negative-channel-size=on
+    go.negative-slice-bound=on
+  Go reviews
+    go.defer-in-loop=on        go.dot-import=on
+    go.sleep-duration=on
+  Optional Go reviews
+    go.panic-call              go.print-call
+  Python warnings
+    python.assert-tuple=on     python.literal-identity=on
+    python.raise-not-implemented=on
+  Python reviews
+    python.bare-except=on      python.mutable-default=on
+    python.singleton-comparison=on
+  Optional Python reviews
+    python.call-default        python.print-call
+  C# warnings
+    csharp.rethrow=on          csharp.return-disposed=on
+    csharp.null-dereference=on
+  C# reviews
+    csharp.async-void=on       csharp.shared-lock=on
+    csharp.broken-null-chain=on
+  Optional C# reviews
+    csharp.missing-disposal    csharp.http-client-loop
   Set a rule to off to disable it. Promote a review
   with --severity ID=warning after enabling the rule.
   If settings change, review a fresh --write-baseline
@@ -91,7 +117,7 @@ pub fn show(scan: bool) -> io::Result<()> {
     let mut out = io::stdout().lock();
     writeln!(
         out,
-        "{}  ·  Static analysis for Rust, TypeScript and TSX",
+        "{}  ·  Rust, Go, JavaScript, TypeScript, C# and Python",
         style.label(Tone::Info, "Symplex")
     )?;
     writeln!(

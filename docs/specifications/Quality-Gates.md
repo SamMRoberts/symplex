@@ -104,3 +104,21 @@ Keep useful observations and identify failed inputs. Distinguish intentionally e
 | 3 | Required analysis or comparison could not complete |
 
 Validate inputs first. In CI, incomplete coverage takes precedence over a violation result. In local advisory mode, warn and return usable partial findings with the gate explicitly unevaluated. A blocking mode requires complete coverage. An unavailable, damaged or ambiguous baseline returns 3. Agents must inspect the [coverage record](Reporting.md) before treating a report as complete.
+
+## C# snapshots
+
+The snapshot policy records `csharp: 1` when C# files are selected. This includes generated files, clean scans and complexity-only scans. An unmarked snapshot cannot establish prior coverage of C#. A comparison returns `incompatible_snapshot` with exit 3 and leaves the gate unevaluated and snapshot untouched. This also applies when adding the first C# file.
+
+Review a complete scan and use `symplex scan . --write-baseline review.json` with matching settings, or use `--git REV` to rescan both revisions. Removing the last C# input still allows comparison against a marked snapshot. Otherwise compatible older snapshots continue working without C# inputs. C# callable identity includes signature evidence so moving overloaded methods preserves their scores for comparison. Signature edits can change identity.
+
+## Python snapshots
+
+Python has an independent `python` policy marker with value 1. Selecting any Python source or stub requires a marked snapshot even under `--complexity-only` or with Python rules disabled. Comparing an older snapshot returns `incompatible_snapshot` and exit 3 without rewriting it. Review a complete scan and explicitly write a fresh baseline with matching settings, or use a Git baseline. After removing the last Python input, compare against a marked snapshot with its Python policy still validated. Otherwise compatible Rust, TypeScript, TSX and C# snapshots continue to work when Python is absent.
+
+## JavaScript snapshots
+
+Selecting any `.js`, `.jsx`, `.mjs` or `.cjs` source records the independent `javascript` policy marker with value 1. This includes generated files and complexity-only scans. An older unmarked snapshot yields `incompatible_snapshot` and exit 3 when JavaScript is selected. Review a complete scan and use `symplex scan . --write-baseline review.json` with matching settings, or use `--git REV` to scan both revisions. Removing the last JavaScript file still permits comparison to a marked baseline. Scans without JavaScript retain compatibility with otherwise matching historical snapshots.
+
+## Go snapshots
+
+Selecting Go records the independent `go` policy marker with value 1. This includes generated sources, tests and complexity-only scans. A module file alone does not activate the marker. A comparison with an older unmarked snapshot reports `incompatible_snapshot` and exits 3 without modifying the snapshot. Review a complete scan and refresh the baseline with matching settings or use `--git REV`. Removing the last Go file permits comparison against a marked snapshot with matching Go settings. Otherwise compatible snapshots remain valid when Go is absent.

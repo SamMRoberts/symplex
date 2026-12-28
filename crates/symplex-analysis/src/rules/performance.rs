@@ -64,6 +64,9 @@ pub(super) fn unbounded_recursion(ctx: &mut SyntaxContext<'_>) -> Result<(), Spa
 }
 
 pub(super) fn blocking_async(ctx: &mut SyntaxContext<'_>) -> Result<(), SpanError> {
+    if ctx.analysis.language == Language::CSharp {
+        return super::csharp::blocking(ctx);
+    }
     let imports: BTreeMap<_, _> = ctx
         .analysis
         .imports
@@ -121,6 +124,14 @@ fn blocking(
         (ImportKind::Namespace | ImportKind::Default, Some(_), _) => name,
         _ => return Ok(false),
     };
+    if ctx.analysis.language == Language::Python {
+        return Ok(matches!(
+            (module, method),
+            ("time", "sleep")
+                | ("requests", "get" | "post" | "put" | "delete" | "request")
+                | ("subprocess", "run" | "call" | "check_output" | "check_call")
+        ));
+    }
     Ok(matches!(
         (module.trim_start_matches("node:"), method),
         (

@@ -8,7 +8,11 @@ impl Facts {
         scope: &Scope,
     ) -> Result<(), SpanError> {
         match node.kind() {
-            "class_declaration" | "abstract_class_declaration" | "class" => {
+            "record_declaration"
+            | "struct_declaration"
+            | "class_declaration"
+            | "abstract_class_declaration"
+            | "class" => {
                 let Some(body) = node.child_by_field_name("body") else {
                     return Ok(());
                 };
@@ -26,7 +30,7 @@ impl Facts {
                 }
             }
             "program" | "source_file" => self.module(node, node, text, scope)?,
-            "mod_item" | "internal_module" | "module" => {
+            "mod_item" | "internal_module" | "module" if node.parent().is_some() => {
                 if let Some(body) = node.child_by_field_name("body") {
                     self.module(node, body, text, scope)?
                 }
@@ -76,7 +80,10 @@ fn exported(node: Node<'_>) -> u64 {
 fn visible(node: Node<'_>, text: &str) -> bool {
     if !matches!(
         node.kind(),
-        "public_field_definition" | "method_definition" | "abstract_method_signature"
+        "field_definition"
+            | "public_field_definition"
+            | "method_definition"
+            | "abstract_method_signature"
     ) {
         return false;
     }
@@ -85,16 +92,52 @@ fn visible(node: Node<'_>, text: &str) -> bool {
     {
         return false;
     }
-    node.child_by_field_name("name").is_some_and(|x| {
-        x.kind() != "private_property_identifier" && &text[x.byte_range()] != "constructor"
-    })
+    node.child_by_field_name("name")
+        .or_else(|| node.child_by_field_name("property"))
+        .is_some_and(|x| {
+            x.kind() != "private_property_identifier" && &text[x.byte_range()] != "constructor"
+        })
 }
 
-fn class_counts(body: Node<'_>, text: &str) -> (u64, u64) {
+fn csharp_counts(body: Node<'_>, text: &str) -> (u64, u64) {
     let mut fields = 0;
     let mut public = 0;
     for member in items(body) {
-        if member.kind() == "public_field_definition" && !token(member, "static") {
+        let modifiers = |name: &str| {
+            items(member).any(|m| m.kind() == "modifier" && &text[m.byte_range()] == name)
+        };
+        let count = if member.kind() == "field_declaration" {
+            let n = items(member)
+                .filter(|n| n.kind() == "variable_declaration")
+                .flat_map(items)
+                .filter(|v| v.kind() == "variable_declarator")
+                .count() as u64;
+            if !modifiers("static") && !modifiers("const") {
+                fields += n;
+            }
+            n
+        } else {
+            1
+        };
+        if modifiers("public") {
+            public += count
+        }
+    }
+    (fields, public)
+}
+
+fn class_counts(body: Node<'_>, text: &str) -> (u64, u64) {
+    if body.kind() == "declaration_list" {
+        return csharp_counts(body, text);
+    }
+    let mut fields = 0;
+    let mut public = 0;
+    for member in items(body) {
+        if matches!(
+            member.kind(),
+            "field_definition" | "public_field_definition"
+        ) && !token(member, "static")
+        {
             fields += 1;
         }
         if member.kind() == "method_definition"

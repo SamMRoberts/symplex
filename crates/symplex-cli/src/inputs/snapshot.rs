@@ -1,12 +1,12 @@
 //! Reviewed snapshots are bounded, source-free and independent of output format.
-use super::{Directory, Kind, Prepared, Settings, read};
+use super::{Directory, Kind, Prepared, read, selected_language};
 use crate::json;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::io;
 use symplex_analysis::{
-    Baseline, BaselineFinding, LogicalPath, REPORT_VERSION, Report, RuleSetting, ScanPolicy,
-    builtin_rule,
+    Baseline, BaselineFinding, Language, LogicalPath, REPORT_VERSION, Report, RuleSetting,
+    ScanPolicy, builtin_rule,
 };
 
 const VERSION: u32 = 1;
@@ -26,8 +26,35 @@ fn parent<'a>(prepared: &Prepared, path: &'a LogicalPath) -> io::Result<(Directo
     Ok((dir, name))
 }
 
-fn policy(settings: &Settings) -> Value {
+fn policy(prepared: &Prepared, previous: &Value) -> Value {
+    let settings = &prepared.settings;
     let mut value = json::policy(&settings.policy, settings);
+    for (language, selected) in [
+        ("go", selected_language(&prepared.inputs, &[Language::Go])),
+        (
+            "csharp",
+            selected_language(&prepared.inputs, &[Language::CSharp]),
+        ),
+        (
+            "javascript",
+            selected_language(&prepared.inputs, &[Language::JavaScript, Language::Jsx]),
+        ),
+        (
+            "python",
+            selected_language(&prepared.inputs, &[Language::Python]),
+        ),
+    ] {
+        if selected || previous[language] == 1 {
+            value[language] = json!(1);
+        } else {
+            let prefix = format!("{language}.");
+            for field in ["rules", "severity"] {
+                if let Some(map) = value[field].as_object_mut() {
+                    map.retain(|name, _| !name.starts_with(&prefix));
+                }
+            }
+        }
+    }
     compact(&mut value);
     value
 }
@@ -90,7 +117,7 @@ pub(crate) fn write(
     let findings = baseline.findings.iter().map(encode).collect::<Vec<_>>();
     let mut doc = json!({
         "snapshot_version":VERSION,"report_version":REPORT_VERSION,
-        "revision":revision,"complete":true,"policy":policy(&prepared.settings),
+        "revision":revision,"complete":true,"policy":policy(prepared,&Value::Null),
         "findings":findings,
     });
     doc["checksum"] = Value::String(checksum(&doc));
@@ -135,7 +162,7 @@ pub(crate) fn load(
     compact(&mut doc["policy"]);
     if doc["snapshot_version"] != VERSION
         || doc["report_version"] != REPORT_VERSION
-        || doc["policy"] != policy(&prepared.settings)
+        || doc["policy"] != policy(prepared, &doc["policy"])
     {
         return Err(STALE);
     }

@@ -87,3 +87,27 @@ Use an isolated test repository to exercise a real bump, manual tag and interrup
 Keep fixtures near the owning crate under `tests/fixtures` when first needed. Prefer a minimal input and explicit expected facts. Include source coordinates and an explanation for surprising results. Never regenerate expected scores using the implementation under test.
 
 Use temporary paths for writes and clean them up even on failure. Avoid network access, ambient repository history, real user configuration, and clock-dependent assertions. Compare logical paths and sort results before serialization. For grammar upgrades, rerun the full language fixture set and investigate changed captures.
+
+## C# regression coverage
+
+Run the grammar, [analysis](../crates/symplex-analysis/tests/csharp.rs) and [CLI baseline](../crates/symplex-cli/tests/baselines.rs) cases before the workspace checks.
+
+```sh
+cargo test --locked -p symplex-parser --test csharp
+cargo test --locked -p symplex-analysis --test csharp
+cargo test --locked -p symplex-cli --test baselines csharp
+```
+
+Check a mixed tree without .NET on PATH. Confirm generated declarations resolve dependencies without producing findings. Compare Git revisions with identical source and a changed project reference. Keep the historical snapshot fixture byte-identical. Check that ambiguous references, damaged syntax and invalid metadata are distinguished.
+
+## Python regression coverage
+
+Run `cargo test --locked -p symplex-analysis --test python` for syntax recovery, scores, project roots, graph ambiguity, duplicate blocks and rule counterexamples. Run `cargo test --locked -p symplex-cli --test baselines python` for Git inputs, snapshots and gate behavior. Include a smoke scan with an empty executable search path to verify interpreter independence.
+
+## JavaScript regression coverage
+
+Run `cargo test --locked -p symplex-analysis --test javascript` for grammar recovery, callable scores, JSX and React, ES modules, CommonJS shadowing and mixed-language duplication. Run `cargo test --locked -p symplex-cli --test baselines javascript` for extension discovery, JSON tags, snapshots, Git and gate behavior. Check the README commands without Node.js on the executable search path.
+
+## Go regression coverage
+
+Run `cargo test --locked -p symplex-analysis --test go` for symbols, control flow, token counts, package boundaries, generated context and rule counterexamples. Run `cargo test --locked -p symplex-cli --test baselines go_` for selection, Git revisions, snapshots and gates. Check the README commands with an empty executable search path.

@@ -34,32 +34,56 @@ use symplex_core::{
 use tree_sitter::{Node, Parser, Query, QueryCursor, StreamingIterator};
 
 /// Grammar selected for an explicit input.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Language {
     Rust,
     TypeScript,
     Tsx,
+    JavaScript,
+    Jsx,
+    CSharp,
+    Python,
+    Go,
 }
 
 impl Language {
+    /// Languages that support React hook analysis.
+    pub fn supports_react(self) -> bool {
+        matches!(
+            self,
+            Self::JavaScript | Self::Jsx | Self::TypeScript | Self::Tsx
+        )
+    }
+
     fn for_input(path: &LogicalPath, byte_len: usize) -> Result<Self, ParseError> {
         // Tree-sitter narrows the read callback's byte count to u32.
         if byte_len > u32::MAX as usize {
             return Err(ParseError::InputTooLarge(path.clone()));
         }
-        match Path::new(path.as_str())
-            .extension()
-            .and_then(|s| s.to_str())
-        {
-            Some("rs") => Ok(Self::Rust),
-            Some("ts") => Ok(Self::TypeScript),
-            Some("tsx") => Ok(Self::Tsx),
-            _ => Err(ParseError::UnsupportedExtension(path.clone())),
+        Self::from_path(path.as_str()).ok_or_else(|| ParseError::UnsupportedExtension(path.clone()))
+    }
+
+    /// Select a source language by exact extension without opening the file.
+    pub fn from_path(path: &str) -> Option<Self> {
+        match Path::new(path).extension().and_then(|s| s.to_str()) {
+            Some("py" | "pyi") => Some(Self::Python),
+            Some("go") => Some(Self::Go),
+            Some("cs") => Some(Self::CSharp),
+            Some("rs") => Some(Self::Rust),
+            Some("ts") => Some(Self::TypeScript),
+            Some("tsx") => Some(Self::Tsx),
+            Some("js" | "cjs" | "mjs") => Some(Self::JavaScript),
+            Some("jsx") => Some(Self::Jsx),
+            _ => None,
         }
     }
 
     fn grammar(self) -> tree_sitter::Language {
         match self {
+            Self::JavaScript | Self::Jsx => tree_sitter_javascript::LANGUAGE.into(),
+            Self::Go => tree_sitter_go::LANGUAGE.into(),
+            Self::Python => tree_sitter_python::LANGUAGE.into(),
+            Self::CSharp => tree_sitter_c_sharp::LANGUAGE.into(),
             Self::Rust => tree_sitter_rust::LANGUAGE.into(),
             Self::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
             Self::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
@@ -102,7 +126,11 @@ impl fmt::Display for ParseError {
                 )
             }
             Self::UnsupportedExtension(path) => {
-                write!(f, "{:?}: expected .rs, .ts or .tsx", path.as_str())
+                write!(
+                    f,
+                    "{:?}: expected .rs, .ts, .tsx, .js, .jsx, .mjs, .cjs, .cs, .py or .pyi",
+                    path.as_str()
+                )
             }
             Self::Grammar(path, lang) => {
                 write!(f, "{:?}: cannot load {lang:?} grammar", path.as_str())
@@ -122,7 +150,7 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// Select a grammar by exact extension (`.rs`, `.ts` or `.tsx`) and parse once.
+/// Select a grammar by exact extension (`.rs`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.cs`, `.py` or `.pyi`) and parse once.
 /// Invalid UTF-8 yields [`InputStatus::Failed`] without spans. Recovered syntax
 /// yields [`InputStatus::Incomplete`] with diagnostics and available identifiers.
 ///
@@ -163,7 +191,7 @@ fn collect_metrics(
     let mut metrics = MetricFacts::default();
     let parsed = parse_with_query(path, source, IDENTIFIERS, |root, text, language| {
         facts.collect(root, text, language, local)?;
-        metrics.collect(root, text)
+        metrics.collect(root, text, language)
     })?;
     Ok((parsed, facts, metrics))
 }
@@ -228,10 +256,13 @@ fn parse_with_query(
         .ok_or_else(|| ParseError::NoTree(path.clone(), language))?;
     let root = tree.root_node();
     let invalid_span = |error| ParseError::InvalidSpan(path.clone(), language, error);
-    let diagnostics = recovery_diagnostics(root, source).map_err(invalid_span)?;
+    let mut diagnostics = recovery_diagnostics(root, source).map_err(invalid_span)?;
+    if language == Language::Go && diagnostics.is_empty() {
+        diagnostics.extend(go_file_issue(root, source).map_err(invalid_span)?);
+    }
     let identifiers = capture_identifiers(&query, root, source).map_err(invalid_span)?;
     collect(root, source, language).map_err(invalid_span)?;
-    let status = if root.has_error() {
+    let status = if root.has_error() || !diagnostics.is_empty() {
         InputStatus::Incomplete
     } else {
         InputStatus::Complete
@@ -245,6 +276,35 @@ fn parse_with_query(
             diagnostics,
         },
     })
+}
+
+// The Go grammar also accepts standalone statements for documentation snippets.
+fn go_file_issue(root: Node<'_>, text: &str) -> Result<Option<Diagnostic>, SpanError> {
+    let mut cursor = root.walk();
+    let mut nodes = root.named_children(&mut cursor).filter(|n| !n.is_extra());
+    if !nodes.next().is_some_and(|n| n.kind() == "package_clause") {
+        return Ok(Some(Diagnostic {
+            code: DiagnosticCode::MissingToken,
+            span: Some(ByteSpan::new(text, 0, 0)?),
+        }));
+    }
+    for node in nodes {
+        if !matches!(
+            node.kind(),
+            "import_declaration"
+                | "function_declaration"
+                | "method_declaration"
+                | "type_declaration"
+                | "const_declaration"
+                | "var_declaration"
+        ) {
+            return Ok(Some(Diagnostic {
+                code: DiagnosticCode::UnexpectedSyntax,
+                span: Some(checked_span(node, text)?),
+            }));
+        }
+    }
+    Ok(None)
 }
 
 fn capture_identifiers(
@@ -268,25 +328,28 @@ fn checked_span(node: Node<'_>, source: &str) -> Result<ByteSpan, SpanError> {
     ByteSpan::new(source, node.start_byte(), node.end_byte())
 }
 
+fn syntax_issue(node: Node<'_>, python: bool) -> Option<DiagnosticCode> {
+    if node.is_missing() || (python && symbols::python::empty_suite(node)) {
+        return Some(DiagnosticCode::MissingToken);
+    }
+    node.is_error().then_some(DiagnosticCode::UnexpectedSyntax)
+}
+
 fn recovery_diagnostics(root: Node<'_>, source: &str) -> Result<Vec<Diagnostic>, SpanError> {
     let mut diagnostics = Vec::new();
-    // Walk only damaged subtrees, including anonymous punctuation. An explicit
-    // cursor keeps source nesting off the Rust call stack.
+    // Python can have empty suites without an ERROR or MISSING node.
+    // Other grammars only require walking damaged subtrees.
+    let python = root.kind() == "module";
     let mut cursor = root.walk();
     loop {
         let node = cursor.node();
-        if node.is_missing() || node.is_error() {
-            let code = if node.is_missing() {
-                DiagnosticCode::MissingToken
-            } else {
-                DiagnosticCode::UnexpectedSyntax
-            };
+        if let Some(code) = syntax_issue(node, python) {
             diagnostics.push(Diagnostic {
                 code,
                 span: Some(checked_span(node, source)?),
             });
         }
-        if node.has_error() && cursor.goto_first_child() {
+        if (python || node.has_error()) && cursor.goto_first_child() {
             continue;
         }
         while !cursor.goto_next_sibling() {
@@ -320,6 +383,10 @@ mod tests {
             ("empty.rs", Language::Rust),
             ("empty.ts", Language::TypeScript),
             ("empty.tsx", Language::Tsx),
+            ("empty.js", Language::JavaScript),
+            ("empty.jsx", Language::Jsx),
+            ("empty.py", Language::Python),
+            ("empty.go", Language::Go),
         ] {
             let path = LogicalPath::new(file).unwrap();
             let error =

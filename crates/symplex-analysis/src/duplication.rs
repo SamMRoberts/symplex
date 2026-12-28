@@ -27,7 +27,7 @@ pub(crate) struct Index<'a> {
 
 struct File<'a> {
     path: LogicalPath,
-    rust: bool,
+    language: Language,
     source: &'a str,
     tokens: Vec<Atom<'a>>,
     blocks: Vec<Run>,
@@ -112,7 +112,10 @@ impl<'a> File<'a> {
             .collect();
         Self {
             path: analysis.coverage.path.clone(),
-            rust: analysis.language == Language::Rust,
+            language: match analysis.language {
+                Language::Tsx | Language::JavaScript | Language::Jsx => Language::TypeScript,
+                language => language,
+            },
             source,
             tokens,
             blocks,
@@ -203,7 +206,7 @@ impl<'a> Index<'a> {
         for b in self.starts() {
             *work = work.checked_sub(self.minimum).ok_or(b.file)?;
             let prefix = self.tokens(b, self.minimum);
-            let key = (self.files[b.file].rust, digest(prefix, None));
+            let key = (self.files[b.file].language, digest(prefix, None));
             let peers = index.entry(key).or_default();
             for &a in peers.iter() {
                 let n = self.verify(a, b, work)?;

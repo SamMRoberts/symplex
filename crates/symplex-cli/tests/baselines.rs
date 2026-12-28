@@ -1034,3 +1034,604 @@ fn new_limits_support_on_and_explicit_promotion() {
     document(run(dir, &[&args[..], &READ].concat()), 0);
     document(run(dir, &READ), 3);
 }
+
+#[test]
+fn csharp_snapshot_scope_and_generated_files() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("lib.rs"), "fn a(){}").unwrap();
+    document(run(root, &WRITE), 0);
+    let file = root.join("review.json");
+    let original = fs::read(&file).unwrap();
+    fs::write(root.join("Demo.cs"), "class C {}").unwrap();
+    assert_eq!(
+        document(run(root, &READ), 3)["comparison_error"],
+        "incompatible_snapshot"
+    );
+    assert_eq!(original, fs::read(&file).unwrap());
+    document(run(root, &WRITE), 0);
+    document(run(root, &READ), 0);
+    fs::remove_file(root.join("Demo.cs")).unwrap();
+    document(run(root, &READ), 0);
+    fs::create_dir(root.join("obj")).unwrap();
+    fs::write(root.join("obj/A.cs"), "bad {").unwrap();
+    fs::create_dir_all(root.join("src/bin")).unwrap();
+    fs::write(root.join("src/bin/run.rs"), "fn main(){}").unwrap();
+    fs::write(root.join("C.g.cs"), "class C { void F(){if(true){}} }").unwrap();
+    let r = document(
+        run(
+            root,
+            &["--complexity-only", "--rule", "quality.cyclomatic=0"],
+        ),
+        0,
+    );
+    assert_eq!(r["findings"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn csharp_git_uses_each_revisions_project_files() {
+    let root = repository();
+    let dir = root.path();
+    let sdk = r#"<Project Sdk="Microsoft.NET.Sdk"/>"#;
+    for name in ["App", "Live", "Mock"] {
+        fs::create_dir(dir.join(name)).unwrap();
+        fs::write(dir.join(format!("{name}/P.csproj")), sdk).unwrap();
+    }
+    for name in ["Live", "Mock"] {
+        fs::write(
+            dir.join(format!("{name}/Customer.cs")),
+            "namespace N { public class Customer {} }",
+        )
+        .unwrap();
+    }
+    fs::write(
+        dir.join("App/View.cs"),
+        "class View { N.Customer customer; }",
+    )
+    .unwrap();
+    let config = |project: &str| {
+        format!(
+            r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="../{project}/P.csproj"/></ItemGroup></Project>"#
+        )
+    };
+    let file = dir.join("App/P.csproj");
+    fs::write(&file, config("Mock")).unwrap();
+    let before = commit(dir);
+    fs::write(&file, config("Live")).unwrap();
+    let args = [
+        "--git",
+        "HEAD",
+        "--mode",
+        "regression",
+        "--include",
+        "**/*.cs",
+        "--forbid",
+        "App=Live",
+    ];
+    let doc = document(run(dir, &args), 1);
+    assert_eq!(doc["blocking"], json!([0]));
+    assert_eq!(doc["findings"][0]["rule"], "architecture.forbidden-import");
+    assert_eq!(doc["changes"]["added"], json!([0]));
+    assert_eq!(git(dir, &["rev-parse", "HEAD"]), before);
+    assert_eq!(fs::read_to_string(file).unwrap(), config("Live"));
+}
+
+#[test]
+fn csharp_policy_and_snapshot_isolation() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(
+        dir.join("C.cs"),
+        "class C { void F(){ try { G(); } catch (Exception e){throw e;} lock(this){} } }",
+    )
+    .unwrap();
+    let strict = document(run(dir, &["--mode", "strict"]), 1);
+    assert_eq!(strict["blocking"], json!([0]));
+    assert_eq!(strict["files"][0]["language"], "csharp");
+    assert_eq!(strict["findings"][0]["rule"], "csharp.rethrow");
+    assert_eq!(strict["findings"][1]["rule"], "csharp.shared-lock");
+    document(
+        run(dir, &["--mode", "strict", "--rule", "csharp.rethrow=off"]),
+        0,
+    );
+    document(
+        run(
+            dir,
+            &[
+                "--mode",
+                "strict",
+                "--rule",
+                "csharp.rethrow=off",
+                "--severity",
+                "csharp.shared-lock=warning",
+            ],
+        ),
+        1,
+    );
+    let focused = document(run(dir, &["--complexity-only", "--mode", "strict"]), 0);
+    assert_eq!(focused["findings"], json!([]));
+    document(run(dir, &WRITE), 0);
+    let stale = document(
+        run(
+            dir,
+            &["--baseline", "review.json", "--rule", "csharp.rethrow=off"],
+        ),
+        3,
+    );
+    assert_eq!(stale["comparison_error"], "incompatible_snapshot");
+}
+
+#[test]
+fn csharp_overloads_survive_moves_and_ratcheting() {
+    let temp = repository();
+    let dir = temp.path();
+    let file = dir.join("M.cs");
+    fs::write(
+        &file,
+        "class C { void F(int x){if(x>0) G();} void F(string s){if(s!=null) H();} }",
+    )
+    .unwrap();
+    commit(dir);
+    fs::write(
+        &file,
+        "class C {\nvoid F(string s){if(s!=null) H();}\nvoid F(int x){if(x>0) G();} }",
+    )
+    .unwrap();
+    let args = [
+        "--mode",
+        "ratcheting",
+        "--git",
+        "HEAD",
+        "--complexity-only",
+        "--rule",
+        "quality.cyclomatic=1",
+    ];
+    let r = document(run(dir, &args), 0);
+    assert_eq!(r["changes"]["added"], json!([]));
+    assert_eq!(r["changes"]["removed"], json!([]));
+    fs::write(
+        &file,
+        "class C {\nvoid F(string s){if(s!=null) H();}\nvoid F(int x){if(x>0 && Ready()) G();} }",
+    )
+    .unwrap();
+    let r = document(run(dir, &args), 1);
+    assert_eq!(r["changes"]["worsened"], json!([1]));
+    assert_eq!(r["blocking"], json!([1]));
+}
+
+#[test]
+fn csharp_mixed_output_and_redaction() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(
+        dir.join("Form.cs"),
+        "partial class Form { void M(){string password=\"FixtureMarker7390\"; Start();} }",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("Form.Designer.cs"),
+        "partial class Form {void Start(){lock(this){}}}",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("F.csproj"),
+        r#"<Project Sdk="Microsoft.NET.Sdk"/>"#,
+    )
+    .unwrap();
+    fs::write(dir.join("lib.rs"), "pub fn ok(){}").unwrap();
+    fs::write(dir.join("ui.tsx"), "export const node = <header/>;").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_symplex"))
+        .current_dir(dir)
+        .env_clear()
+        .env("PATH", "")
+        .args(["scan", ".", "--local"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("quality.hardcoded-credentials"));
+    assert!(!text.contains("FixtureMarker7390") && !text.contains("csharp.shared-lock"));
+    let doc = document(run(dir, &WRITE), 0);
+    assert!(!doc.to_string().contains("FixtureMarker7390"));
+    assert!(
+        !fs::read_to_string(dir.join("review.json"))
+            .unwrap()
+            .contains("FixtureMarker7390")
+    );
+    assert_eq!(doc["files"].as_array().unwrap().len(), 4);
+    assert_eq!(doc["summary"]["edges"], 1);
+    fs::write(dir.join("F.csproj"), "<Project>").unwrap();
+    let partial = document(run(dir, &["--mode", "strict"]), 3);
+    assert_eq!(partial["gate"], "unevaluated");
+    document(
+        run(dir, &["--mode", "strict", "--exclude", "**/*.csproj"]),
+        0,
+    );
+}
+
+#[test]
+fn csharp_complexity_only_thresholds_and_migration() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let baseline = ["--complexity-only", "--write-baseline", "review.json"];
+    document(run(dir, &baseline), 0);
+    let file = dir.join("Threshold.cs");
+    let body = |n| {
+        format!(
+            "class C {{void M(bool a){{ {} }} }}",
+            "if(a) Work();".repeat(n)
+        )
+    };
+    fs::write(&file, body(9)).unwrap();
+    let read = ["--complexity-only", "--baseline", "review.json"];
+    document(run(dir, &read), 3);
+    document(run(dir, &baseline), 0);
+    for (n, expected) in [(9, 0), (10, 1), (15, 1), (16, 2)] {
+        fs::write(&file, body(n)).unwrap();
+        let d = document(run(dir, &["--complexity-only", "--local"]), 0);
+        assert_eq!(d["findings"].as_array().unwrap().len(), expected);
+    }
+}
+
+#[test]
+fn python_snapshot_compatibility_is_independent_of_csharp() {
+    let t = tempdir().unwrap();
+    let root = t.path();
+    fs::write(root.join("A.cs"), "class A{}").unwrap();
+    document(run(root, &WRITE), 0);
+    let file = root.join("review.json");
+    let original = fs::read(&file).unwrap();
+    fs::write(root.join("model.pyi"), "class Model: ...").unwrap();
+    assert_eq!(
+        document(run(root, &READ), 3)["comparison_error"],
+        "incompatible_snapshot"
+    );
+    assert_eq!(fs::read(&file).unwrap(), original);
+    document(run(root, &WRITE), 0);
+    document(run(root, &READ), 0);
+    fs::remove_file(root.join("model.pyi")).unwrap();
+    document(run(root, &READ), 0);
+    document(
+        run(
+            root,
+            &[
+                "--baseline",
+                "review.json",
+                "--rule",
+                "python.mutable-default=off",
+            ],
+        ),
+        3,
+    );
+}
+
+#[test]
+fn python_mixed_selection_and_gates() {
+    let t = tempdir().unwrap();
+    let root = t.path();
+    fs::write(
+        root.join("test.py"),
+        "def f(x=[]):\n    assert (x, 'PrivateFixture')\n",
+    )
+    .unwrap();
+    for name in [".venv", "__pycache__", "venv", ".tox", "site-packages"] {
+        fs::create_dir(root.join(name)).unwrap();
+        fs::write(root.join(name).join("bad.py"), "class :").unwrap();
+    }
+    let doc = document(run(root, &["--mode", "strict"]), 1);
+    assert_eq!(doc["files"][0]["language"], "python");
+    assert_eq!(doc["findings"][0]["rule"], "python.mutable-default");
+    assert_eq!(doc["findings"][1]["rule"], "python.assert-tuple");
+    assert_eq!(doc["blocking"], json!([1]));
+    assert!(!doc.to_string().contains("PrivateFixture"));
+    document(
+        run(
+            root,
+            &["--mode", "strict", "--rule", "python.assert-tuple=off"],
+        ),
+        0,
+    );
+    document(
+        run(
+            root,
+            &[
+                "--mode",
+                "strict",
+                "--rule",
+                "python.assert-tuple=off",
+                "--severity",
+                "python.mutable-default=warning",
+            ],
+        ),
+        1,
+    );
+    let d = document(
+        run(
+            root,
+            &["--complexity-only", "--rule", "quality.cyclomatic=0"],
+        ),
+        0,
+    );
+    assert_eq!(d["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(d["findings"][0]["rule"], "quality.cyclomatic");
+    fs::write(root.join("pyproject.toml"), "[invalid").unwrap();
+    document(run(root, &WRITE), 3);
+    document(
+        run(
+            root,
+            &[
+                "--write-baseline",
+                "review.json",
+                "--exclude",
+                "pyproject.toml",
+            ],
+        ),
+        0,
+    );
+}
+
+#[test]
+fn python_git_compares_each_revisions_source_roots() {
+    let t = repository();
+    let root = t.path();
+    for dir in ["live", "mock"] {
+        fs::create_dir(root.join(dir)).unwrap();
+        fs::write(root.join(dir).join("model.py"), "class Item: pass").unwrap();
+    }
+    fs::write(root.join("view.py"), "from model import Item\n").unwrap();
+    let meta = root.join("pyproject.toml");
+    let project = |dir: &str| format!("[tool.setuptools.packages.find]\nwhere=['{dir}']\n");
+    fs::write(&meta, project("mock")).unwrap();
+    let before = commit(root);
+    fs::write(&meta, project("live")).unwrap();
+    let doc = document(
+        run(
+            root,
+            &[
+                "--git",
+                "HEAD",
+                "--include",
+                "**/*.py",
+                "--mode",
+                "regression",
+                "--forbid",
+                "view.py=live",
+            ],
+        ),
+        1,
+    );
+    assert_eq!(doc["changes"]["added"], json!([0]));
+    assert_eq!(git(root, &["rev-parse", "HEAD"]), before);
+    assert_eq!(fs::read_to_string(meta).unwrap(), project("live"));
+}
+
+#[test]
+fn javascript_discovery_and_policy() {
+    let t = tempdir().unwrap();
+    let dir = t.path();
+    for (name, src) in [
+        ("a.js", "function f(x){return x;log();}"),
+        (
+            "b.jsx",
+            "import {useState} from 'react'; export function App(ok){if(ok) useState(0); return <div/>;}",
+        ),
+        ("c.mjs", "export const count = 1;"),
+        ("d.cjs", "module.exports = require('./a.js');"),
+        ("ignored.JS", "syntax error #"),
+    ] {
+        fs::write(dir.join(name), src).unwrap();
+    }
+    let d = document(run(dir, &["--mode", "strict"]), 1);
+    let files = d["files"].as_array().unwrap();
+    assert_eq!(
+        files
+            .iter()
+            .map(|f| f["language"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["javascript", "jsx", "javascript", "javascript"]
+    );
+    assert_eq!(d["coverage"]["complete"], true);
+    assert_eq!(d["findings"][0]["rule"], "quality.unreachable");
+    assert_eq!(d["findings"][1]["rule"], "react.conditional-state");
+    let filtered = document(
+        run(
+            dir,
+            &[
+                "--include",
+                "**/*.jsx",
+                "--rule",
+                "react.conditional-state=off",
+            ],
+        ),
+        0,
+    );
+    assert_eq!(filtered["files"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["findings"], json!([]));
+    let focused = document(
+        run(
+            dir,
+            &["--complexity-only", "--rule", "quality.cyclomatic=1"],
+        ),
+        0,
+    );
+    assert_eq!(focused["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(focused["findings"][0]["rule"], "quality.cyclomatic");
+}
+
+#[test]
+fn javascript_snapshot_tracks_only_selected_inputs() {
+    let t = tempdir().unwrap();
+    let dir = t.path();
+    fs::write(dir.join("a.ts"), "export const n = 1;").unwrap();
+    document(run(dir, &WRITE), 0);
+    let snap = dir.join("review.json");
+    let prior = fs::read(&snap).unwrap();
+    let file = dir.join("b.mjs");
+    fs::write(&file, "export const b = 1;").unwrap();
+    assert_eq!(
+        document(run(dir, &READ), 3)["comparison_error"],
+        "incompatible_snapshot"
+    );
+    assert_eq!(fs::read(&snap).unwrap(), prior);
+    document(run(dir, &WRITE), 0);
+    document(run(dir, &READ), 0);
+    fs::remove_file(file).unwrap();
+    document(run(dir, &READ), 0);
+    fs::write(&snap, &prior).unwrap();
+    document(run(dir, &READ), 0);
+}
+
+#[test]
+fn javascript_git_resolves_mixed_sources() {
+    let t = repository();
+    let root = t.path();
+    let view = root.join("app.jsx");
+    fs::write(root.join("model.ts"), "export const data=1;").unwrap();
+    fs::write(&view, "export const View=()=> <div/>;").unwrap();
+    let before = commit(root);
+    fs::write(
+        &view,
+        "import {data} from './model'; export const View=()=> <div>{data}</div>;",
+    )
+    .unwrap();
+    let doc = document(
+        run(
+            root,
+            &[
+                "--git",
+                "HEAD",
+                "--mode",
+                "regression",
+                "--forbid",
+                "app.jsx=model.ts",
+            ],
+        ),
+        1,
+    );
+    assert_eq!(doc["changes"]["added"], json!([0]));
+    assert_eq!(doc["findings"][0]["rule"], "architecture.forbidden-import");
+    assert_eq!(git(root, &["rev-parse", "HEAD"]), before);
+}
+
+#[test]
+fn go_selection_and_policy() {
+    let t = tempdir().unwrap();
+    let root = t.path();
+    fs::write(
+        root.join("scan_test.go"),
+        "package p\nfunc F(){for {defer cleanup();use(privateName[:-1]);break}}\n",
+    )
+    .unwrap();
+    fs::create_dir(root.join("vendor")).unwrap();
+    fs::write(root.join("vendor/bad.go"), "invalid").unwrap();
+    let doc = document(run(root, &["--mode", "strict"]), 1);
+    assert_eq!(doc["files"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["files"][0]["language"], "go");
+    assert_eq!(doc["findings"][0]["rule"], "go.defer-in-loop");
+    assert_eq!(doc["findings"][1]["rule"], "go.negative-slice-bound");
+    assert_eq!(doc["blocking"], json!([1]));
+    assert!(!doc.to_string().contains("privateName"));
+    document(
+        run(
+            root,
+            &["--mode", "strict", "--rule", "go.negative-slice-bound=off"],
+        ),
+        0,
+    );
+    document(
+        run(
+            root,
+            &[
+                "--mode",
+                "strict",
+                "--rule",
+                "go.negative-slice-bound=off",
+                "--severity",
+                "go.defer-in-loop=warning",
+            ],
+        ),
+        1,
+    );
+    let doc = document(
+        run(
+            root,
+            &["--complexity-only", "--rule", "quality.cyclomatic=1"],
+        ),
+        0,
+    );
+    assert_eq!(doc["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(doc["findings"][0]["rule"], "quality.cyclomatic");
+    fs::write(root.join("go.mod"), "module ../broken").unwrap();
+    document(run(root, &WRITE), 3);
+    document(
+        run(
+            root,
+            &["--write-baseline", "review.json", "--exclude", "go.mod"],
+        ),
+        0,
+    );
+}
+
+#[test]
+fn go_snapshot_only_when_selected() {
+    let t = tempdir().unwrap();
+    let root = t.path();
+    fs::write(root.join("m.py"), "pass\n").unwrap();
+    fs::write(root.join("go.mod"), "module example.com/demo\n").unwrap();
+    document(run(root, &WRITE), 0);
+    let snap = root.join("review.json");
+    let prior = fs::read(&snap).unwrap();
+    let file = root.join("generated.go");
+    fs::write(
+        &file,
+        "// Code generated by tool. DO NOT EDIT.\npackage demo\n",
+    )
+    .unwrap();
+    assert_eq!(
+        document(run(root, &READ), 3)["comparison_error"],
+        "incompatible_snapshot"
+    );
+    assert_eq!(fs::read(&snap).unwrap(), prior);
+    document(run(root, &WRITE), 0);
+    document(run(root, &READ), 0);
+    fs::remove_file(file).unwrap();
+    document(run(root, &READ), 0);
+    fs::write(&snap, &prior).unwrap();
+    document(run(root, &READ), 0);
+}
+
+#[test]
+fn go_git_uses_each_revisions_module() {
+    let t = repository();
+    let root = t.path();
+    fs::create_dir(root.join("lib")).unwrap();
+    fs::write(root.join("lib/a.go"), "package lib\n").unwrap();
+    fs::write(
+        root.join("m.go"),
+        "package m\nimport _ \"example.org/new/lib\"\n",
+    )
+    .unwrap();
+    let meta = root.join("go.mod");
+    fs::write(&meta, "module example.org/old\n").unwrap();
+    let before = commit(root);
+    fs::write(&meta, "module example.org/new\n").unwrap();
+    let doc = document(
+        run(
+            root,
+            &[
+                "--git",
+                "HEAD",
+                "--include",
+                "**/*.go",
+                "--mode",
+                "regression",
+                "--forbid",
+                "m.go=lib",
+            ],
+        ),
+        1,
+    );
+    assert_eq!(doc["changes"]["added"], json!([0]));
+    assert_eq!(doc["findings"][0]["rule"], "architecture.forbidden-import");
+    assert_eq!(git(root, &["rev-parse", "HEAD"]), before);
+}

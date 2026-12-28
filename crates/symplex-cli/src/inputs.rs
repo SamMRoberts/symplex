@@ -16,7 +16,7 @@ use std::{
     io::{self, Read},
     path::Path,
 };
-use symplex_analysis::LogicalPath;
+use symplex_analysis::{Language, LogicalPath};
 
 const CONFIG: &str = "symplex.json";
 const CONFIG_LIMIT: u64 = 64 * 1024;
@@ -28,6 +28,15 @@ const IGNORED: &[&str] = &[
     ".hg",
     ".svn",
     "node_modules",
+    ".venv",
+    "venv",
+    "site-packages",
+    "__pycache__",
+    ".tox",
+    ".nox",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
     "target",
     "dist",
     "build",
@@ -167,9 +176,7 @@ impl Walk<'_> {
                 }
                 Err(_) => Input::Unreadable,
             },
-            Ok(Kind::File) if supported(name) && self.settings.included(path) => {
-                self.source(dir, name)
-            }
+            Ok(Kind::File) if selected_source(path, self.settings) => self.source(dir, name),
             Ok(_) => Input::Excluded,
             Err(_) => Input::Unreadable,
         };
@@ -188,11 +195,42 @@ impl Walk<'_> {
     }
 }
 
-fn supported(name: &str) -> bool {
-    matches!(
-        Path::new(name).extension().and_then(|s| s.to_str()),
-        Some("rs" | "ts" | "tsx")
-    )
+fn selected_source(path: &str, settings: &Settings) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    match name {
+        "go.mod" => !vendored(path),
+        "pyproject.toml" => true,
+        _ if name.ends_with(".csproj") => !dotnet_output(path),
+        _ => match Language::from_path(path) {
+            None => false,
+            Some(Language::CSharp) if dotnet_output(path) => false,
+            Some(Language::Go) if vendored(path) => false,
+            Some(_) => settings.included(path),
+        },
+    }
+}
+
+fn vendored(path: &str) -> bool {
+    path.split('/').any(|part| part == "vendor")
+}
+
+fn dotnet_output(path: &str) -> bool {
+    path.split('/').any(|part| matches!(part, "bin" | "obj"))
+}
+
+fn go_module(path: &str) -> bool {
+    path.rsplit('/').next() == Some("go.mod")
+}
+
+fn python_project(path: &str) -> bool {
+    path.rsplit('/').next() == Some("pyproject.toml")
+}
+
+fn selected_language(inputs: &BTreeMap<LogicalPath, Input>, languages: &[Language]) -> bool {
+    inputs.iter().any(|(path, input)| {
+        !matches!(input, Input::Excluded)
+            && Language::from_path(path.as_str()).is_some_and(|lang| languages.contains(&lang))
+    })
 }
 
 fn logical(path: &str) -> Result<LogicalPath, String> {
@@ -208,14 +246,22 @@ pub(crate) fn analyze(
     settings: &Settings,
 ) -> Result<symplex_analysis::Report, symplex_analysis::DuplicateInput> {
     use symplex_analysis::{ScanInput, scan};
-    let sources = inputs.iter().map(|(path, input)| {
-        let input = match input {
-            Input::Source(bytes) => ScanInput::Source(bytes),
-            Input::Excluded => ScanInput::Excluded,
-            Input::TooLarge => ScanInput::TooLarge,
-            Input::Unreadable => ScanInput::Unreadable,
-        };
-        (path.clone(), input)
-    });
+    let projects = selected_language(inputs, &[Language::CSharp]);
+    let go = selected_language(inputs, &[Language::Go]);
+    let python = selected_language(inputs, &[Language::Python]);
+    let sources = inputs
+        .iter()
+        .filter(|(path, _)| go || !go_module(path.as_str()))
+        .filter(|(path, _)| python || !python_project(path.as_str()))
+        .filter(|(path, _)| projects || !path.as_str().ends_with(".csproj"))
+        .map(|(path, input)| {
+            let input = match input {
+                Input::Source(bytes) => ScanInput::Source(bytes),
+                Input::Excluded => ScanInput::Excluded,
+                Input::TooLarge => ScanInput::TooLarge,
+                Input::Unreadable => ScanInput::Unreadable,
+            };
+            (path.clone(), input)
+        });
     scan(sources, &settings.policy)
 }

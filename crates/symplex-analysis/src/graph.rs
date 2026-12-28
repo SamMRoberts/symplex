@@ -1,5 +1,9 @@
 mod architecture;
+mod csharp;
+mod go;
 mod metrics;
+mod project;
+mod python;
 mod resolve;
 
 pub use architecture::{
@@ -50,6 +54,7 @@ pub struct UnresolvedDependency {
 /// All paths in coverage are nodes, including isolated and failed inputs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DependencyGraph {
+    generated: BTreeSet<LogicalPath>,
     coverage: Coverage,
     metrics: GraphMetrics,
     edges: Vec<DependencyEdge>,
@@ -167,17 +172,25 @@ pub(crate) fn ordered<T>(
 }
 
 pub(crate) struct Builder<'a> {
+    pub(crate) go: go::Repository,
+    pub(crate) python: python::Projects,
+    pub(crate) csharp: csharp::Repository,
     paths: Paths<'a>,
     pending: BTreeMap<LogicalPath, Vec<(DependencySite, Resolution)>>,
     blocked: BTreeSet<String>,
+    generated: BTreeSet<LogicalPath>,
 }
 
 impl<'a> Builder<'a> {
     pub(crate) fn new(paths: impl Iterator<Item = &'a LogicalPath>) -> Self {
         Self {
             paths: Paths::new(paths),
+            go: Default::default(),
+            python: Default::default(),
+            csharp: Default::default(),
             pending: BTreeMap::new(),
             blocked: BTreeSet::new(),
+            generated: BTreeSet::new(),
         }
     }
 
@@ -189,6 +202,25 @@ impl<'a> Builder<'a> {
         tokens: &[Token],
     ) -> Result<(), ParseError> {
         let path = &parsed.coverage.path;
+        if crate::generated(path, text) {
+            self.generated.insert(path.clone());
+        }
+        if parsed.language == crate::Language::Go {
+            self.go.observe(path, text, facts);
+            return Ok(());
+        }
+        if parsed.language == crate::Language::Python {
+            self.pending.insert(
+                path.clone(),
+                self.python
+                    .references(&self.paths, path, text, &facts.imports),
+            );
+            return Ok(());
+        }
+        if parsed.language == crate::Language::CSharp {
+            self.csharp.observe(path, text, facts);
+            return Ok(());
+        }
         let observed =
             resolve::references(&self.paths, path, text, facts, tokens, &mut self.blocked)
                 .map_err(|e| ParseError::InvalidSpan(path.clone(), parsed.language, e))?;
@@ -196,14 +228,17 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    pub(crate) fn finish(self, coverage: Coverage) -> DependencyGraph {
+    pub(crate) fn finish(mut self, coverage: Coverage) -> DependencyGraph {
         // A Rust declaration later in path order can invalidate an earlier use.
         let mut links = Links::default();
+        self.pending.extend(self.csharp.resolve());
+        self.pending.extend(self.go.resolve());
         for (path, observed) in self.pending {
             links.add(&path, observed, &self.blocked);
         }
         let metrics = metrics::measure(&coverage, &links.edges, &links.unresolved);
         DependencyGraph {
+            generated: self.generated,
             coverage,
             metrics,
             edges: links.edges,

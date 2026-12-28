@@ -49,7 +49,7 @@ fn wrong_dialect_does_not_trigger_a_fallback() {
 
 #[test]
 fn explicit_unsupported_inputs_reject_even_valid_rust() {
-    for name in ["test.js", "test.RS", "dir.rs/test", "src/.ts"] {
+    for name in ["test.rb", "test.RS", "dir.rs/test", "src/.ts"] {
         let path = LogicalPath::new(name).unwrap();
         assert_eq!(
             parse(path.clone(), b"fn main() {}"),

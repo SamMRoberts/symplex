@@ -51,16 +51,30 @@ impl Facts {
             .into_iter()
             .flat_map(items)
             .chain(node.child_by_field_name("parameter"));
-        for p in params {
+        for (index, p) in params.enumerate() {
+            if matches!(
+                p.kind(),
+                "parameter_declaration" | "variadic_parameter_declaration"
+            ) {
+                self.go_parameters(p, body, text, scope)?;
+                continue;
+            }
             if items(p).any(|node| node.kind() == "accessibility_modifier") || token(p, "readonly")
             {
                 continue;
             }
-            let name = p
-                .child_by_field_name("pattern")
+            let name = crate::symbols::python::parameter_name(p)
+                .or_else(|| p.child_by_field_name("left"))
+                .or_else(|| p.child_by_field_name("pattern"))
                 .or_else(|| p.child_by_field_name("name"))
                 .unwrap_or(p);
             if name.kind() != "identifier" || &text[name.byte_range()] == "this" {
+                continue;
+            }
+            if index == 0
+                && crate::symbols::python::method(node)
+                && matches!(&text[name.byte_range()], "self" | "cls")
+            {
                 continue;
             }
             let ty = p
@@ -86,7 +100,9 @@ impl Facts {
     ) -> Result<(), SpanError> {
         match node.kind() {
             "variable_declarator" | "let_declaration" => self.variable(node, text, scope)?,
-            "assignment_expression"
+            "assignment"
+            | "augmented_assignment"
+            | "assignment_expression"
             | "augmented_assignment_expression"
             | "compound_assignment_expr" => {
                 if let (Some(left), Some(right)) = (
@@ -99,6 +115,7 @@ impl Facts {
             }
             "pair"
             | "field_initializer"
+            | "field_definition"
             | "public_field_definition"
             | "const_item"
             | "static_item" => {
@@ -109,7 +126,9 @@ impl Facts {
             "object" => self
                 .keys
                 .push((site(node, text, scope)?, object_keys(node, text)?)),
-            "call_expression" => self.invocation(node, text, scope, in_test)?,
+            "call" | "invocation_expression" | "call_expression" => {
+                self.invocation(node, text, scope, in_test)?
+            }
             _ => {}
         }
         Ok(())
@@ -123,7 +142,13 @@ impl Facts {
         else {
             return Ok(());
         };
-        let rhs = node.child_by_field_name("value");
+        let rhs = node.child_by_field_name("value").or_else(|| {
+            if token(node, "=") {
+                items(node).find(|c| c.start_byte() >= name.end_byte())
+            } else {
+                None
+            }
+        });
         let statement = statement(node);
         // TypeScript var declarations belong to the callable, even inside a block.
         let block = if statement.kind() == "variable_declaration" {
@@ -164,7 +189,7 @@ impl Facts {
         Ok(())
     }
 
-    fn write(
+    pub(super) fn write(
         &mut self,
         node: Node<'_>,
         left: Node<'_>,
@@ -175,8 +200,15 @@ impl Facts {
         if left.kind() != "identifier" {
             return Ok(());
         }
-        let declaration = matches!(node.kind(), "let_declaration" | "variable_declarator");
-        let plain = declaration || node.kind() == "assignment_expression";
+        let declaration = matches!(
+            node.kind(),
+            "var_spec" | "short_var_declaration" | "let_declaration" | "variable_declarator"
+        );
+        let plain = match node.kind() {
+            "assignment_statement" => token(node, "="),
+            "assignment_expression" | "assignment" => true,
+            _ => declaration,
+        };
         let plus = plain && appends_to(left, right, text);
         let accumulation = scope.loop_span.filter(|_| plus || token(node, "+="));
         if !plain && accumulation.is_none() {
@@ -200,7 +232,7 @@ impl Facts {
         Ok(())
     }
 
-    fn literal(
+    pub(super) fn literal(
         &mut self,
         name: Node<'_>,
         value: Node<'_>,
@@ -244,6 +276,11 @@ impl Facts {
             asynchronous: scope.asynchronous,
         });
         for (i, arg) in items(args).enumerate() {
+            let arg = if arg.kind() == "argument" {
+                items(arg).last().unwrap_or(arg)
+            } else {
+                arg
+            };
             if string_value(arg) {
                 self.literals.push(LiteralValue {
                     name: site(name, text, scope)?,
@@ -288,6 +325,13 @@ impl Facts {
 }
 
 fn statement(node: Node<'_>) -> Node<'_> {
+    if let Some(stmt) = node
+        .parent()
+        .and_then(|n| n.parent())
+        .filter(|p| p.kind() == "local_declaration_statement")
+    {
+        return stmt;
+    }
     node.parent()
         .filter(|p| {
             matches!(
@@ -300,6 +344,7 @@ fn statement(node: Node<'_>) -> Node<'_> {
 
 fn member(node: Node<'_>) -> Node<'_> {
     node.child_by_field_name("field")
+        .or_else(|| node.child_by_field_name("attribute"))
         .or_else(|| node.child_by_field_name("property"))
         .or_else(|| node.child_by_field_name("name"))
         .unwrap_or(node)
@@ -310,6 +355,7 @@ fn key(node: Node<'_>) -> Option<Node<'_>> {
         return Some(node);
     }
     node.child_by_field_name("key")
+        .or_else(|| node.child_by_field_name("property"))
         .or_else(|| node.child_by_field_name("name"))
         .or_else(|| node.child_by_field_name("field"))
 }
@@ -317,7 +363,7 @@ fn key(node: Node<'_>) -> Option<Node<'_>> {
 fn string_value(node: Node<'_>) -> bool {
     matches!(
         node.kind(),
-        "string" | "string_literal" | "raw_string_literal"
+        "interpreted_string_literal" | "string" | "string_literal" | "raw_string_literal"
     ) || node.kind() == "template_string"
         && !items(node).any(|v| v.kind() == "template_substitution")
 }
@@ -331,6 +377,14 @@ fn appends_to(left: Node<'_>, right: Node<'_>, text: &str) -> bool {
 }
 
 fn next_assignment(node: Node<'_>) -> Option<Node<'_>> {
+    if matches!(
+        node.kind(),
+        "assignment_statement" | "short_var_declaration"
+    ) {
+        return node
+            .next_named_sibling()
+            .filter(|n| n.kind() == "assignment_statement");
+    }
     let stmt = statement(node);
     if stmt == node && node.kind() != "let_declaration" {
         return None;
@@ -343,7 +397,7 @@ fn next_assignment(node: Node<'_>) -> Option<Node<'_>> {
         .filter(|x| x.kind() == "expression_statement")?;
     items(next)
         .next()
-        .filter(|x| x.kind() == "assignment_expression")
+        .filter(|x| matches!(x.kind(), "assignment_expression" | "assignment"))
 }
 
 fn object_keys(node: Node<'_>, text: &str) -> Result<Vec<ByteSpan>, SpanError> {

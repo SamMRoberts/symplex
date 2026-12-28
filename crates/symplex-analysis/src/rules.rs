@@ -1,10 +1,13 @@
 mod aggregate;
 mod conditional_state;
+mod csharp;
 mod explicit_any;
 mod flow;
+mod go;
 mod patterns;
 mod performance;
 mod placeholder;
+mod python;
 pub(crate) mod registry;
 mod reliability;
 mod state;
@@ -52,6 +55,30 @@ impl Default for ClassLimits {
 /// Standard scans check syntax, length, nesting and logical operators.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RuleOptions {
+    pub go_defer_in_loop: bool,
+    pub go_defer_time_since: bool,
+    pub go_dot_import: bool,
+    pub go_negative_channel_size: bool,
+    pub go_negative_slice_bound: bool,
+    pub go_panic_call: bool,
+    pub go_print_call: bool,
+    pub go_sleep_duration: bool,
+    pub python_assert_tuple: bool,
+    pub python_bare_except: bool,
+    pub python_call_default: bool,
+    pub python_literal_identity: bool,
+    pub python_mutable_default: bool,
+    pub python_print_call: bool,
+    pub python_raise_not_implemented: bool,
+    pub python_singleton_comparison: bool,
+    pub csharp_async_void: bool,
+    pub csharp_broken_null_chain: bool,
+    pub csharp_http_client_loop: bool,
+    pub csharp_missing_disposal: bool,
+    pub csharp_null_dereference: bool,
+    pub csharp_rethrow: bool,
+    pub csharp_return_disposed: bool,
+    pub csharp_shared_lock: bool,
     pub self_assignment: bool,
     pub returns: Option<u64>,
     pub cases: Option<u64>,
@@ -99,6 +126,30 @@ impl Default for RuleOptions {
                 logical_operators: Some(3),
                 ..Limits::default()
             },
+            go_defer_in_loop: true,
+            go_defer_time_since: true,
+            go_dot_import: true,
+            go_negative_channel_size: true,
+            go_negative_slice_bound: true,
+            go_panic_call: false,
+            go_print_call: false,
+            go_sleep_duration: true,
+            python_assert_tuple: true,
+            python_bare_except: true,
+            python_call_default: false,
+            python_literal_identity: true,
+            python_mutable_default: true,
+            python_print_call: false,
+            python_raise_not_implemented: true,
+            python_singleton_comparison: true,
+            csharp_async_void: true,
+            csharp_broken_null_chain: true,
+            csharp_http_client_loop: false,
+            csharp_missing_disposal: false,
+            csharp_null_dereference: true,
+            csharp_rethrow: true,
+            csharp_return_disposed: true,
+            csharp_shared_lock: true,
             self_assignment: true,
             returns: None,
             cases: None,
@@ -218,6 +269,13 @@ pub(crate) fn evaluate(
         findings: Vec::new(),
         diagnostics: Vec::new(),
     };
+    if text.is_some_and(|s| crate::generated(&measured.analysis.coverage.path, s)) {
+        return Ok(CheckedAnalysis {
+            measured,
+            findings: vec![],
+            rule_diagnostics: vec![],
+        });
+    }
     for callable in &measured.metrics.callables {
         reports.thresholds(&measured.analysis.coverage.path, callable, options.limits);
     }

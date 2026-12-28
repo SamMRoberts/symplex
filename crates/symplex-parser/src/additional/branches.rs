@@ -59,9 +59,11 @@ impl Facts {
             while let Some(expr) = pending.pop() {
                 match expr.kind() {
                     "identifier" => self.conditions.push(site(expr, text, scope)?),
-                    "parenthesized_expression" | "unary_expression" | "binary_expression" => {
-                        pending.extend(items(expr))
-                    }
+                    "boolean_operator"
+                    | "not_operator"
+                    | "parenthesized_expression"
+                    | "unary_expression"
+                    | "binary_expression" => pending.extend(items(expr)),
                     _ => {}
                 }
             }
@@ -101,6 +103,9 @@ impl Facts {
         let Some(alt) = node.child_by_field_name("alternative") else {
             return Ok(());
         };
+        if alt.kind() == "elif_clause" {
+            return Ok(());
+        }
         let Some(no) = items(alt).next() else {
             return Ok(());
         };
@@ -130,7 +135,7 @@ impl Facts {
                 scope.cleanup = true;
                 scope.caught = false;
             }
-            "statement_block" if scope.cleanup => {
+            "block" | "statement_block" if scope.cleanup => {
                 scope.caught |= node.parent().is_some_and(|p| protected_body(p, node));
             }
             "catch_clause" => self.handler(node, text, scope)?,
@@ -143,7 +148,7 @@ impl Facts {
     fn cleanup_exit(&mut self, node: Node<'_>, text: &str, scope: &Scope) -> Result<(), SpanError> {
         match node.kind() {
             "return_statement" => self.finally_returns.push(site(node, text, scope)?),
-            "throw_statement" if !scope.caught => {
+            "raise_statement" | "throw_statement" if !scope.caught => {
                 self.finally_throws.push(site(node, text, scope)?)
             }
             _ => {}
@@ -155,6 +160,9 @@ impl Facts {
         let Some(body) = node.child_by_field_name("body") else {
             return Ok(());
         };
+        if items(node).any(|n| matches!(n.kind(), "catch_declaration" | "catch_filter_clause")) {
+            return Ok(());
+        }
         if !items(body).any(executable) {
             return Ok(());
         }
@@ -269,7 +277,8 @@ fn descendants(root: Node<'_>) -> Option<Vec<Node<'_>>> {
 
 fn protected_body(statement: Node<'_>, block: Node<'_>) -> bool {
     statement.kind() == "try_statement"
-        && statement.child_by_field_name("handler").is_some()
+        && (statement.child_by_field_name("handler").is_some()
+            || items(statement).any(|c| matches!(c.kind(), "catch_clause" | "except_clause")))
         && statement.child_by_field_name("body") == Some(block)
 }
 

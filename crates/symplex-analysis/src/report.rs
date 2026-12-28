@@ -131,19 +131,31 @@ pub struct Report {
 /// assert_eq!(report.findings[0].rule.as_str(), "rust.unwrap");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+///
+/// Include `.csproj`, `go.mod` or `pyproject.toml` paths for C#, Go or Python project resolution.
+/// Their bytes are parsed as project metadata and never as source code.
+/// The engine accesses only supplied inputs, including for relative references.
 pub fn scan<'a>(
     inputs: impl IntoIterator<Item = (LogicalPath, ScanInput<'a>)>,
     policy: &ScanPolicy,
 ) -> Result<Report, DuplicateInput> {
     let inputs = graph::ordered(inputs)?;
-    let mut builder = graph::Builder::new(
-        inputs
-            .iter()
-            .filter_map(|(path, input)| (!matches!(input, ScanInput::Excluded)).then_some(path)),
-    );
+    let mut builder = graph::Builder::new(inputs.iter().filter_map(|(path, input)| {
+        (!matches!(input, ScanInput::Excluded) && !metadata(path)).then_some(path)
+    }));
     let mut results = Results::default();
     let mut duplicates = policy.duplication.map(crate::duplication::Index::new);
-    for (path, input) in &inputs {
+    for (path, input) in inputs.iter().filter(|(path, _)| metadata(path)) {
+        let record = if path.as_str().ends_with(".csproj") {
+            builder.csharp.project(path, *input)
+        } else if path.as_str().rsplit('/').next() == Some("go.mod") {
+            builder.go.project(path, *input)
+        } else {
+            builder.python.project(path, *input)
+        };
+        results.records.push(record);
+    }
+    for (path, input) in inputs.iter().filter(|(path, _)| !metadata(path)) {
         match process(
             path,
             *input,
@@ -159,6 +171,14 @@ pub fn scan<'a>(
         results.finish_duplicates(index);
     }
     results.finish(builder, policy)
+}
+
+fn metadata(path: &LogicalPath) -> bool {
+    path.as_str().ends_with(".csproj")
+        || matches!(
+            path.as_str().rsplit('/').next(),
+            Some("pyproject.toml" | "go.mod")
+        )
 }
 
 impl Results {
@@ -179,7 +199,7 @@ impl Results {
         let nodes = coverage
             .inputs()
             .iter()
-            .filter(|r| r.status != InputStatus::Excluded);
+            .filter(|r| r.status != InputStatus::Excluded && !metadata(&r.path));
         let graph = builder.finish(Coverage::new(nodes.cloned())?);
         apply_policy(&graph, policy, &mut findings);
         Ok(Report {
@@ -336,7 +356,9 @@ fn analyze_file<'a>(
     let tokens = local.duplicates.take().map(|d| (syntax.tokens.clone(), d));
     let identifiers = std::mem::take(&mut parsed.identifiers);
     let measured = measure_input(parsed, facts, syntax, text)?;
-    if let (Some(index), Some(text), Some((tokens, blocks))) = (index, text, tokens) {
+    if let (Some(index), Some(text), Some((tokens, blocks))) = (index, text, tokens)
+        && !crate::generated(path, text)
+    {
         index.observe(&measured.analysis, text, tokens, blocks);
     }
     rules::evaluate(measured, &local, text, options, &identifiers)
