@@ -161,6 +161,43 @@ class DraftTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "record"):
                 release.record(self.directory, record, artifacts + [saved])
 
+    @patch("release.create_draft")
+    @patch("release.candidate.publish_refs")
+    @patch("release.candidate.commit", return_value="candidate")
+    @patch("release.gh")
+    def test_failed_job_retry_recovers_the_saved_candidate(self, gh, commit, push, draft):
+        artifacts = [
+            {"name": p.name, "id": i, "expired": False, "digest": release.digest(p)}
+            for i, p in enumerate(self.files, 1)
+        ]
+        workspace = TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(workspace.name)
+        shutil.copytree(self.directory, "dist")
+        with patch.dict(
+            os.environ, GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_RUN_ID="123",
+            GITHUB_REF="refs/heads/main", GITHUB_SHA="base", TREE="tree",
+            TAG="v1.2.3", VERSION="1.2.3", PATCH="patch", RESUME="false",
+            GITHUB_OUTPUT="output",
+        ):
+            run = {"created_at": "2026-01-01T00:00:00Z"}
+            gh.side_effect = [[{"artifacts": artifacts}], run, [[]]]
+            release.finalize(False)
+            push.assert_not_called()
+            draft.assert_not_called()
+            saved = {"name": release.RECORD, "digest": release.digest(Path(release.RECORD)),
+                     "expired": False}
+            response = [{"artifacts": artifacts + [saved]}]
+            # A failed-job rerun keeps the original prepare job's resume=false.
+            gh.side_effect = [response, run, response, run]
+            release.finalize(False)
+            self.assertEqual(Path("output").read_text(), "resume=false\nresume=true\n")
+            os.environ["RESUME"] = "true"
+            release.finalize(True)
+            push.assert_called_once_with("base", "candidate", "v1.2.3", True)
+            draft.assert_called_once_with("v1.2.3", "candidate", Path("dist"), "123")
+
     def owned(self):
         return dict(self.draft, body="Review notes\n<!-- symplex-run:123 -->")
 
