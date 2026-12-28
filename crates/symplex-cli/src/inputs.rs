@@ -16,7 +16,7 @@ use std::{
     io::{self, Read},
     path::Path,
 };
-use symplex_analysis::LogicalPath;
+use symplex_analysis::{Language, LogicalPath};
 
 const CONFIG: &str = "symplex.json";
 const CONFIG_LIMIT: u64 = 64 * 1024;
@@ -204,31 +204,18 @@ fn selected_source(path: &str, settings: &Settings) -> bool {
             return true;
         }
     }
-    python_project(path) || (supported(path) && settings.included(path))
+    python_project(path) || (Language::from_path(path).is_some() && settings.included(path))
 }
 
 fn python_project(path: &str) -> bool {
     path.rsplit('/').next() == Some("pyproject.toml")
 }
 
-fn has_python(inputs: &BTreeMap<LogicalPath, Input>) -> bool {
+fn selected_language(inputs: &BTreeMap<LogicalPath, Input>, languages: &[Language]) -> bool {
     inputs.iter().any(|(path, input)| {
         !matches!(input, Input::Excluded)
-            && (path.as_str().ends_with(".py") || path.as_str().ends_with(".pyi"))
+            && Language::from_path(path.as_str()).is_some_and(|lang| languages.contains(&lang))
     })
-}
-
-fn has_csharp(inputs: &BTreeMap<LogicalPath, Input>) -> bool {
-    inputs
-        .iter()
-        .any(|(path, input)| path.as_str().ends_with(".cs") && !matches!(input, Input::Excluded))
-}
-
-fn supported(name: &str) -> bool {
-    matches!(
-        Path::new(name).extension().and_then(|s| s.to_str()),
-        Some("rs" | "ts" | "tsx" | "cs" | "py" | "pyi")
-    )
 }
 
 fn logical(path: &str) -> Result<LogicalPath, String> {
@@ -244,8 +231,8 @@ pub(crate) fn analyze(
     settings: &Settings,
 ) -> Result<symplex_analysis::Report, symplex_analysis::DuplicateInput> {
     use symplex_analysis::{ScanInput, scan};
-    let projects = has_csharp(inputs);
-    let python = has_python(inputs);
+    let projects = selected_language(inputs, &[Language::CSharp]);
+    let python = selected_language(inputs, &[Language::Python]);
     let sources = inputs
         .iter()
         .filter(|(path, _)| python || !python_project(path.as_str()))

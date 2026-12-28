@@ -1,3 +1,4 @@
+mod commonjs;
 mod declarations;
 mod jsx;
 mod modules;
@@ -58,7 +59,7 @@ impl Context {
         language: Language,
         local: Option<&mut LocalFacts>,
     ) -> Result<(), SpanError> {
-        if matches!(language, Language::TypeScript | Language::Tsx) {
+        if language.supports_react() {
             self.branch = jsx::branch(node, source)?.or(self.branch);
         }
         let Some(facts) = local else { return Ok(()) };
@@ -164,6 +165,7 @@ impl SyntaxFacts {
     ) -> Result<(), SpanError> {
         // Keep nesting on the heap and restore the enclosing scope at each sibling.
         let mut names = std::collections::BTreeSet::new();
+        let mut commonjs = commonjs::CommonJs::default();
         let mut visit = |node, mut ctx: Context| {
             if language == Language::Python {
                 if python::missing_body(node) {
@@ -172,6 +174,9 @@ impl SyntaxFacts {
                 ctx.observe(node, source, language, local.as_deref_mut())?;
                 self.python_node(node, source, ctx, &mut names)
             } else {
+                if matches!(language, Language::JavaScript | Language::Jsx) {
+                    commonjs.observe(node, source, ctx.caller)?;
+                }
                 self.visit(node, source, language, ctx, local.as_deref_mut())
             }
         };
@@ -203,6 +208,7 @@ impl SyntaxFacts {
             }
             while !cursor.goto_next_sibling() {
                 let Some(parent) = parents.pop() else {
+                    commonjs.finish(self, source)?;
                     return Ok(());
                 };
                 cursor.goto_parent();

@@ -103,3 +103,7 @@ Check a mixed tree without .NET on PATH. Confirm generated declarations resolve 
 ## Python regression coverage
 
 Run `cargo test --locked -p symplex-analysis --test python` for syntax recovery, scores, project roots, graph ambiguity, duplicate blocks and rule counterexamples. Run `cargo test --locked -p symplex-cli --test baselines python` for Git inputs, snapshots and gate behavior. Include a smoke scan with an empty executable search path to verify interpreter independence.
+
+## JavaScript regression coverage
+
+Run `cargo test --locked -p symplex-analysis --test javascript` for grammar recovery, callable scores, JSX and React, ES modules, CommonJS shadowing and mixed-language duplication. Run `cargo test --locked -p symplex-cli --test baselines javascript` for extension discovery, JSON tags, snapshots, Git and gate behavior. Check the README commands without Node.js on the executable search path.

@@ -86,14 +86,14 @@ pub(super) fn references(
         for (span, owner) in sources {
             observed.push((
                 DependencySite { span, owner },
-                typescript(paths, path.as_str(), span.slice(text)?),
+                script(paths, path.as_str(), span.slice(text)?),
             ));
         }
     }
     Ok(observed)
 }
 
-fn typescript(paths: &Paths<'_>, importer: &str, quoted: &str) -> Resolution {
+fn script(paths: &Paths<'_>, importer: &str, quoted: &str) -> Resolution {
     let Some(spec) = quoted.get(1..quoted.len().saturating_sub(1)) else {
         return Resolution::Unresolved(Unsupported);
     };
@@ -125,19 +125,31 @@ fn typescript(paths: &Paths<'_>, importer: &str, quoted: &str) -> Resolution {
         }
     }
     let base = parts.join("/");
-    let index = join(&base, "index");
-    if matches!(spec.rsplit('/').next(), Some("" | "." | "..")) {
-        return paths.unique(&[format!("{index}.ts"), format!("{index}.tsx")]);
-    }
-    if base.ends_with(".ts") || base.ends_with(".tsx") {
+    script_target(
+        paths,
+        base,
+        matches!(spec.rsplit('/').next(), Some("" | "." | "..")),
+    )
+}
+
+fn script_target(paths: &Paths<'_>, base: String, directory: bool) -> Resolution {
+    const EXTENSIONS: [&str; 6] = ["ts", "tsx", "js", "jsx", "mjs", "cjs"];
+    if !directory
+        && base
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| EXTENSIONS.contains(&ext))
+    {
         return paths.unique(&[base]);
     }
-    paths.unique(&[
-        format!("{base}.ts"),
-        format!("{base}.tsx"),
-        format!("{index}.ts"),
-        format!("{index}.tsx"),
-    ])
+    let index = join(&base, "index");
+    let mut candidates = Vec::new();
+    for ext in EXTENSIONS {
+        if !directory {
+            candidates.push(format!("{base}.{ext}"));
+        }
+        candidates.push(format!("{index}.{ext}"));
+    }
+    paths.unique(&candidates)
 }
 
 fn join(dir: &str, name: &str) -> String {

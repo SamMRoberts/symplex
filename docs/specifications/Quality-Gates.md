@@ -114,3 +114,7 @@ Review a complete scan and use `symplex scan . --write-baseline review.json` wit
 ## Python snapshots
 
 Python has an independent `python` policy marker with value 1. Selecting any Python source or stub requires a marked snapshot even under `--complexity-only` or with Python rules disabled. Comparing an older snapshot returns `incompatible_snapshot` and exit 3 without rewriting it. Review a complete scan and explicitly write a fresh baseline with matching settings, or use a Git baseline. After removing the last Python input, compare against a marked snapshot with its Python policy still validated. Otherwise compatible Rust, TypeScript, TSX and C# snapshots continue to work when Python is absent.
+
+## JavaScript snapshots
+
+Selecting any `.js`, `.jsx`, `.mjs` or `.cjs` source records the independent `javascript` policy marker with value 1. This includes generated files and complexity-only scans. An older unmarked snapshot yields `incompatible_snapshot` and exit 3 when JavaScript is selected. Review a complete scan and use `symplex scan . --write-baseline review.json` with matching settings, or use `--git REV` to scan both revisions. Removing the last JavaScript file still permits comparison to a marked baseline. Scans without JavaScript retain compatibility with otherwise matching historical snapshots.

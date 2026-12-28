@@ -12,6 +12,8 @@ impl Serialize for File<'_> {
             Language::Rust => "rust",
             Language::TypeScript => "typescript",
             Language::Tsx => "tsx",
+            Language::JavaScript => "javascript",
+            Language::Jsx => "jsx",
         };
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("path", a.coverage.path.as_str())?;

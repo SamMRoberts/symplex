@@ -26,9 +26,9 @@ See also the [25 additional local checks](#additional-local-checks). Dead code h
 | `architecture.cycle=on` | Warning | Report each confirmed cyclic dependency edge once, including a self-import. |
 | `quality.unreachable=on` | Warning | Mark the first executable statement after a direct exit or a complete conditional whose branches exit. Evidence includes the exit span. Check the branch logic before removing code. |
 | `quality.potentially-unused=on` | Review | Highlight the name of a private helper or local binding with no observed reference. Check implicit uses, macros and entry points before changing it. |
-| `quality.empty-handler=on` | Review | An empty or comment-only TS/TSX catch block or Rust `Err` match arm may hide errors. Handle or propagate the error. Logging, rethrowing, fallback expressions, discarded results and `.ok()` alone stay clear. |
-| `quality.global-mutable-state=on` | Review | Highlight each Rust `static mut` or module-level TS/TSX `let` or `var` binding. Consider narrowing ownership. This checks declared storage even when no write is observed. Interior mutability and changes inside a `const` object alone stay clear. |
-| `quality.god-class=20,50` | Off | Review one TS/TSX class or one Rust `impl` when both its direct method count and summed cyclomatic complexity exceed the respective maxima. Consider splitting responsibilities. |
+| `quality.empty-handler=on` | Review | An empty or comment-only JavaScript or TypeScript catch block or Rust `Err` match arm may hide errors. Handle or propagate the error. Logging, rethrowing, fallback expressions, discarded results and `.ok()` alone stay clear. |
+| `quality.global-mutable-state=on` | Review | Highlight each Rust `static mut` or module-level JavaScript or TypeScript `let` or `var` binding. Consider narrowing ownership. This checks declared storage even when no write is observed. Interior mutability and changes inside a `const` object alone stay clear. |
+| `quality.god-class=20,50` | Off | Review one JavaScript or TypeScript class or one Rust `impl` when both its direct method count and summed cyclomatic complexity exceed the respective maxima. Consider splitting responsibilities. |
 | `quality.magic-values=3` | Off | Review a number or string used at least this many times in one file. A named constant helps when uses share meaning. |
 | `quality.duplication=50` | Off | Review structurally equivalent blocks of at least this many tokens. Extract shared behavior only when copies should change together. |
 
@@ -39,6 +39,10 @@ The three metric maxima are inclusive. The first violations are 51, 4 and 4. The
 For unused code, restrict suggestions to simple private bindings in complete files. Skip script globals, visible Rust APIs, directly exported declarations, test scopes, `main` and underscore names. Another occurrence anywhere in the file can suppress a suggestion, including a re-export, macro argument, JSX reference or shadowed name. Rust format captures also count. Dynamic lookup can still hide a use. No suggestion proves removal safe.
 
 **Magic values.** Group exact source spellings, so number and string tokens, quote styles and numeric formats stay distinct. Report the first location, occurrence count and all spans. Exclude common zero and unit values, empty strings, direct named constant initializers, import paths, JSX text and attributes, and recognizable logging calls. Context filtering is syntactic. Custom logging wrappers, translation helpers and unrelated values with the same spelling can still match.
+
+## JavaScript and JSX
+
+JavaScript and JSX share the existing complexity, flow, class, state, async, duplication, architecture and React checks with TypeScript. The same IDs, thresholds and gate settings apply. The `react.conditional-state` check uses confirmed React bindings from ES imports or supported CommonJS requires. A local parameter can shadow an imported hook. The `typescript.explicit-any` check remains specific to TypeScript and TSX. See the [JavaScript tests](../../crates/symplex-analysis/tests/javascript.rs).
 
 ## Python checks
 
@@ -81,10 +85,10 @@ These 25 checks use the [local rule registry](../../crates/symplex-analysis/src/
 | ID | Default | Evidence and limits |
 | --- | --- | --- |
 | `quality.self-assignment` | Warning | Both sides of a direct assignment refer to the same local binding. Exclude properties and compound writes. |
-| `quality.duplicate-key` | Warning | A repeated static object key in TS or TSX, or a repeated literal in a Rust standard collection map constructed with `from` and an array of pairs. Skip computed keys, accessor pairs and struct initializers. Different escape spellings can evade detection. |
+| `quality.duplicate-key` | Warning | A repeated static object key in JavaScript or TypeScript, or a repeated literal in a Rust standard collection map constructed with `from` and an array of pairs. Skip computed keys, accessor pairs and struct initializers. Different escape spellings can evade detection. |
 | `quality.redundant-conditional` | Warning | Nonempty if and else branches or both arms of a ternary have identical syntax including names, operators and literal spellings. Ignore comments and spacing. Comparison stops after 4,096 node pairs. Preserve condition side effects when consolidating. |
-| `quality.return-in-finally` | Warning | A TS or TSX return inside cleanup can suppress a pending result. Skip nested functions. |
-| `quality.throw-in-finally` | Warning | A TS or TSX throw can escape cleanup. Ignore throws protected by a local catch and throws in callbacks. |
+| `quality.return-in-finally` | Warning | A JavaScript or TypeScript return inside cleanup can suppress a pending result. Skip nested functions. |
+| `quality.throw-in-finally` | Warning | A JavaScript or TypeScript throw can escape cleanup. Ignore throws protected by a local catch and throws in callbacks. |
 | `quality.empty-branch` | Review | An if or else branch contains no executable statement. A Rust value expression counts as work. Empty handlers use `quality.empty-handler`. |
 | `quality.unused-parameter` | Review | A simple parameter has no observed use in a complete file. Respect lexical bindings, captures, JSX, macro arguments and underscore prefixes. Destructuring and constructor parameter properties are excluded. Check interface requirements before changing a signature. |
 | `quality.hardcoded-credentials` | Review | A string literal appears in a sensitive assignment or known argument position. Review the site privately and rotate any exposed credential. |
@@ -113,20 +117,20 @@ These reviews accept `on` or `off`. They use local syntax and lexical bindings. 
 | --- | --- |
 | `quality.boolean-flag` | An explicitly boolean parameter appears directly in a condition. Skip forwarding to another call. |
 | `quality.unnecessary-else` | The preceding branch always returns or throws. Skip partial exits and Rust expressions that may supply a value. |
-| `quality.nested-ternary` | A TS or TSX conditional expression contains another in the same function. |
+| `quality.nested-ternary` | A JavaScript or TypeScript conditional expression contains another in the same function. |
 | `quality.shadowing` | A local hides a binding from an enclosing block. Ignore same-block Rust rebinding. |
 | `quality.overwritten-assignment` | An adjacent simple assignment writes the same local again without reading it. Stop at uncertain statements, calls and branches. Check initializer side effects. |
-| `quality.catch-all` | A nonempty TS or TSX catch has no visible filtering or propagation. A conditional, rethrow or returned call can suppress the suggestion. Returning a literal fallback alone still qualifies. |
+| `quality.catch-all` | A nonempty JavaScript or TypeScript catch has no visible filtering or propagation. A conditional, rethrow or returned call can suppress the suggestion. Returning a literal fallback alone still qualifies. |
 | `quality.exception-control-flow` | A local throw uses a literal sentinel tested with strict equality in its own catch. Ordinary throws alone stay clear. Handler inspection is bounded to 512 nodes per region. |
 | `rust.forced-unwrap` | Rust dot calls to `.expect(…)`, `.expect_err(…)` or `.unwrap_err()` with the expected argument count outside explicit tests. Receiver types are unknown. Recovery calls and the existing `rust.unwrap` policy stay separate. |
 | `quality.busy-wait` | An unbounded or simple polling loop is empty, continues immediately or uses a recognized spin hint. Unknown calls may wait, so the check skips them. |
 | `quality.loop-string-concat` | A loop accumulates text in a binding from outside the loop using addition or compound addition with string evidence. Numeric addition alone stays clear. |
 
-Shared mutable default arguments remain deferred. Rust has no default arguments and fresh TS and TSX array or object defaults are evaluated per call.
+Shared mutable default arguments remain deferred. Rust has no default arguments and fresh JavaScript and TypeScript array or object defaults are evaluated per call.
 
 ## Structural duplication
 
-Use repository `scan` for same-file and cross-file copies. The single-buffer `check` has no duplication index. Compare Python with Python, C# with C#, Rust with Rust and TypeScript with TSX. Analyze callable bodies, expression bodies and runs of consecutive sibling statements in intact blocks. Count keywords, names, operators, literals and punctuation. For example, `let total = price * tax;` contributes seven tokens. Block delimiters surrounding the selected run stay outside it. Ignore comments and formatting between tokens.
+Use repository `scan` for same-file and cross-file copies. The single-buffer `check` has no duplication index. Compare Python, C# and Rust within their own language groups. JavaScript, JSX, TypeScript and TSX share one group. Analyze callable bodies, expression bodies and runs of consecutive sibling statements in intact blocks. Count keywords, names, operators, literals and punctuation. For example, `let total = price * tax;` contributes seven tokens. Block delimiters surrounding the selected run stay outside it. Ignore comments and formatting between tokens.
 
 Verify each candidate with a fresh one-to-one correspondence of known parameters and simple local bindings. Keep operators, literal spellings, properties, call targets and unresolved names distinct. An altered literal interrupts that run. Prefer longer non-overlapping matches and emit one finding per selected occurrence with one peer location. Similar boilerplate can be intentional. Destructuring, ambiguous binding and dialect-specific syntax can prevent a match.
 
@@ -134,7 +138,7 @@ The repository index accepts up to 1,000,000 input tokens from files with eligib
 
 ## General quality
 
-These rules support Rust, TypeScript, TSX, C# and Python. Each requires a reliable [version 1 callable measurement](Metrics.md#per-callable). Each has warning severity and high confidence. The primary span and owner both identify the measured callable, including anonymous callbacks. Evidence contains the value, configured limit and direction (`Maximum`). Only values strictly above an enabled limit trigger. Unavailable scores produce no finding. See the [boundary tests](../../crates/symplex-analysis/tests/limits.rs).
+These rules support Rust, JavaScript, JSX, TypeScript, TSX, C# and Python. Each requires a reliable [version 1 callable measurement](Metrics.md#per-callable). Each has warning severity and high confidence. The primary span and owner both identify the measured callable, including anonymous callbacks. Evidence contains the value, configured limit and direction (`Maximum`). Only values strictly above an enabled limit trigger. Unavailable scores produce no finding. See the [boundary tests](../../crates/symplex-analysis/tests/limits.rs).
 
 | ID | Measure and risk | Review consideration and remedy |
 | --- | --- | --- |
@@ -153,7 +157,7 @@ See the [positive, negative and boundary cases](../../crates/symplex-analysis/te
 | --- | --- | --- | --- |
 | `rust.unwrap` (`unwrap`) | Rust, info, review | A zero-argument dot call named `unwrap` outside explicit test context. Highlight the entire call and retain its receiver. | Failure handling may be implicit. A custom method may be safe. Review the receiver and handle possible failure explicitly. |
 | `typescript.explicit-any` (`explicit_any`) | TS and TSX, warning, high | A predefined `any` type within an explicit annotation, including a nested type. Highlight the token and retain the nearest annotation. | An intentional escape hatch can still weaken checking. Prefer a precise type or narrow `unknown`. Inference, property names, strings and standalone assertions are outside this check. |
-| `react.conditional-state` (`conditional_state`) | TS and TSX, warning, high | A [React import binding](Symbols.md#react-evidence) for `useState` and a conditional region in the same callable. Highlight the call and retain the binding, original hook name and nearest branch kind and span. | Hook order can vary. Move the call to the top level of a component or hook. A syntactic branch may always execute. No reachability or early-return analysis is performed. |
+| `react.conditional-state` (`conditional_state`) | JS, JSX, TS and TSX, warning, high | A [React import binding](Symbols.md#react-evidence) for `useState` and a conditional region in the same callable. Highlight the call and retain the binding, original hook name and nearest branch kind and span. | Hook order can vary. Move the call to the top level of a component or hook. A syntactic branch may always execute. No reachability or early-return analysis is performed. |
 | `rust.placeholder` (`placeholder`) | Rust, warning, review | The sole expression in a production function or method is `todo!` or `unimplemented!`, optionally qualified with `std::` or `core::`. Highlight the invocation excluding the semicolon and retain its macro path. | A stub can leave behavior missing. A macro may be shadowed. Implement the behavior or remove the unused function. Comments, documentation, strings and mixed bodies do not establish a stub. |
 
 Rust test context includes `#[test]`, qualified test attributes such as `#[tokio::test]`, direct `#[cfg(test)]` and inner `#![cfg(test)]`. Nested scopes inherit it. The checks do not evaluate compound configuration, infer test status from file names, expand macros or infer authorship.
@@ -162,7 +166,7 @@ React checks use named imports, aliases, and default or namespace members. A con
 
 ## Architecture checks
 
-**Implemented in F3.** Call [`graph.check_architecture(&policy)`](../../crates/symplex-analysis/src/graph/architecture.rs) on a [dependency graph](Metrics.md#repository-graph). `ArchitecturePolicy::default()` checks cycles and has no forbidden pairs. Both support Rust, TS, TSX, C# and Python. They produce high-confidence warnings based on confirmed structural edges. An unresolved alias, ambiguous candidate, external package or speculative call cannot establish a violation. Check graph coverage separately.
+**Implemented in F3.** Call [`graph.check_architecture(&policy)`](../../crates/symplex-analysis/src/graph/architecture.rs) on a [dependency graph](Metrics.md#repository-graph). `ArchitecturePolicy::default()` checks cycles and has no forbidden pairs. Both support Rust, JS, JSX, TS, TSX, C# and Python. They produce high-confidence warnings based on confirmed structural edges. An unresolved alias, ambiguous candidate, external package or speculative call cannot establish a violation. Check graph coverage separately.
 
 | Stable architecture ID | Required evidence | Risk, limits and remediation |
 | --- | --- | --- |

@@ -39,31 +39,46 @@ pub enum Language {
     Rust,
     TypeScript,
     Tsx,
+    JavaScript,
+    Jsx,
     CSharp,
     Python,
 }
 
 impl Language {
+    /// Languages that support React hook analysis.
+    pub fn supports_react(self) -> bool {
+        matches!(
+            self,
+            Self::JavaScript | Self::Jsx | Self::TypeScript | Self::Tsx
+        )
+    }
+
     fn for_input(path: &LogicalPath, byte_len: usize) -> Result<Self, ParseError> {
         // Tree-sitter narrows the read callback's byte count to u32.
         if byte_len > u32::MAX as usize {
             return Err(ParseError::InputTooLarge(path.clone()));
         }
-        match Path::new(path.as_str())
-            .extension()
-            .and_then(|s| s.to_str())
-        {
-            Some("py" | "pyi") => Ok(Self::Python),
-            Some("cs") => Ok(Self::CSharp),
-            Some("rs") => Ok(Self::Rust),
-            Some("ts") => Ok(Self::TypeScript),
-            Some("tsx") => Ok(Self::Tsx),
-            _ => Err(ParseError::UnsupportedExtension(path.clone())),
+        Self::from_path(path.as_str()).ok_or_else(|| ParseError::UnsupportedExtension(path.clone()))
+    }
+
+    /// Select a source language by exact extension without opening the file.
+    pub fn from_path(path: &str) -> Option<Self> {
+        match Path::new(path).extension().and_then(|s| s.to_str()) {
+            Some("py" | "pyi") => Some(Self::Python),
+            Some("cs") => Some(Self::CSharp),
+            Some("rs") => Some(Self::Rust),
+            Some("ts") => Some(Self::TypeScript),
+            Some("tsx") => Some(Self::Tsx),
+            Some("js" | "cjs" | "mjs") => Some(Self::JavaScript),
+            Some("jsx") => Some(Self::Jsx),
+            _ => None,
         }
     }
 
     fn grammar(self) -> tree_sitter::Language {
         match self {
+            Self::JavaScript | Self::Jsx => tree_sitter_javascript::LANGUAGE.into(),
             Self::Python => tree_sitter_python::LANGUAGE.into(),
             Self::CSharp => tree_sitter_c_sharp::LANGUAGE.into(),
             Self::Rust => tree_sitter_rust::LANGUAGE.into(),
@@ -110,7 +125,7 @@ impl fmt::Display for ParseError {
             Self::UnsupportedExtension(path) => {
                 write!(
                     f,
-                    "{:?}: expected .rs, .ts, .tsx, .cs, .py or .pyi",
+                    "{:?}: expected .rs, .ts, .tsx, .js, .jsx, .mjs, .cjs, .cs, .py or .pyi",
                     path.as_str()
                 )
             }
@@ -132,7 +147,7 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// Select a grammar by exact extension (`.rs`, `.ts`, `.tsx`, `.cs`, `.py` or `.pyi`) and parse once.
+/// Select a grammar by exact extension (`.rs`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.cs`, `.py` or `.pyi`) and parse once.
 /// Invalid UTF-8 yields [`InputStatus::Failed`] without spans. Recovered syntax
 /// yields [`InputStatus::Incomplete`] with diagnostics and available identifiers.
 ///
@@ -333,6 +348,8 @@ mod tests {
             ("empty.rs", Language::Rust),
             ("empty.ts", Language::TypeScript),
             ("empty.tsx", Language::Tsx),
+            ("empty.js", Language::JavaScript),
+            ("empty.jsx", Language::Jsx),
             ("empty.py", Language::Python),
         ] {
             let path = LogicalPath::new(file).unwrap();

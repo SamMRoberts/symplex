@@ -57,6 +57,7 @@ impl Facts {
                 continue;
             }
             let name = crate::symbols::python::parameter_name(p)
+                .or_else(|| p.child_by_field_name("left"))
                 .or_else(|| p.child_by_field_name("pattern"))
                 .or_else(|| p.child_by_field_name("name"))
                 .unwrap_or(p);
@@ -107,6 +108,7 @@ impl Facts {
             }
             "pair"
             | "field_initializer"
+            | "field_definition"
             | "public_field_definition"
             | "const_item"
             | "static_item" => {
@@ -339,6 +341,7 @@ fn key(node: Node<'_>) -> Option<Node<'_>> {
         return Some(node);
     }
     node.child_by_field_name("key")
+        .or_else(|| node.child_by_field_name("property"))
         .or_else(|| node.child_by_field_name("name"))
         .or_else(|| node.child_by_field_name("field"))
 }

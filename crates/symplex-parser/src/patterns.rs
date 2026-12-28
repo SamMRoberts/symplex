@@ -417,6 +417,20 @@ pub struct Block {
     pub statements: Vec<ByteSpan>,
 }
 
+fn simple_parameter(n: Node<'_>) -> Option<Node<'_>> {
+    if !matches!(
+        n.parent()?.kind(),
+        "closure_parameters" | "formal_parameters"
+    ) {
+        return None;
+    }
+    match n.kind() {
+        "identifier" => Some(n),
+        "assignment_pattern" => n.child_by_field_name("left"),
+        _ => None,
+    }
+}
+
 impl DuplicateFacts {
     fn observe(
         &mut self,
@@ -472,7 +486,7 @@ impl DuplicateFacts {
                 .or_else(|| n.child_by_field_name("name")),
             "implicit_parameter" => Some(n),
             "arrow_function" => n.child_by_field_name("parameter"),
-            "identifier" if n.parent().is_some_and(|p| p.kind() == "closure_parameters") => Some(n),
+            "identifier" | "assignment_pattern" => simple_parameter(n),
             _ => return self.fixed_name(n, text),
         };
         if let Some(name) =

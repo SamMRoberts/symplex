@@ -1,12 +1,12 @@
 //! Reviewed snapshots are bounded, source-free and independent of output format.
-use super::{Directory, Kind, Prepared, read};
+use super::{Directory, Kind, Prepared, read, selected_language};
 use crate::json;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::io;
 use symplex_analysis::{
-    Baseline, BaselineFinding, LogicalPath, REPORT_VERSION, Report, RuleSetting, ScanPolicy,
-    builtin_rule,
+    Baseline, BaselineFinding, Language, LogicalPath, REPORT_VERSION, Report, RuleSetting,
+    ScanPolicy, builtin_rule,
 };
 
 const VERSION: u32 = 1;
@@ -30,8 +30,18 @@ fn policy(prepared: &Prepared, previous: &Value) -> Value {
     let settings = &prepared.settings;
     let mut value = json::policy(&settings.policy, settings);
     for (language, selected) in [
-        ("csharp", super::has_csharp(&prepared.inputs)),
-        ("python", super::has_python(&prepared.inputs)),
+        (
+            "csharp",
+            selected_language(&prepared.inputs, &[Language::CSharp]),
+        ),
+        (
+            "javascript",
+            selected_language(&prepared.inputs, &[Language::JavaScript, Language::Jsx]),
+        ),
+        (
+            "python",
+            selected_language(&prepared.inputs, &[Language::Python]),
+        ),
     ] {
         if selected || previous[language] == 1 {
             value[language] = json!(1);

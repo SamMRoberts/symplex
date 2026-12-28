@@ -9,7 +9,9 @@ const EXAMPLES: &str = "  symplex scan . --local
 const OPTIONS: &[(&str, &str)] = &[
     (
         "Files",
-        "  --include GLOB       Select matching files, e.g. '**/*.rs'
+        "  JavaScript includes .js, .jsx, .mjs and .cjs.
+  TypeScript includes .ts and .tsx.
+  --include GLOB       Select matching files, e.g. '**/*.rs'
   --exclude GLOB       Skip matching files or directories
   --max-bytes N        1 to 16777216 bytes per file
                        Default 1048576 (1 MiB)",
@@ -107,7 +109,7 @@ pub fn show(scan: bool) -> io::Result<()> {
     let mut out = io::stdout().lock();
     writeln!(
         out,
-        "{}  ·  Scan Rust, TypeScript, TSX, C# and Python",
+        "{}  ·  Scan Rust, JavaScript, TypeScript, C# and Python",
         style.label(Tone::Info, "Symplex")
     )?;
     writeln!(

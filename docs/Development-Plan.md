@@ -533,3 +533,14 @@ Build on CS28. Keep the existing crate boundaries, language defaults and source-
 | PY4 — Evaluate rules | PY2 | Core, parser, analysis. Exercise shared checks and Python-specific warnings, reviews and opt-ins with counterexamples and recovery. Retain generated and stub context without findings. |
 | PY5 — Integrate scans | PY3, PY4 | CLI. Match local and Git selection, help, report tags and overrides. Check legacy, mixed and refreshed snapshots, complexity-only mode and exact gate exit codes. |
 | PY6 — Verify and document | PY5 | All crates, docs. Check registry, dependency direction, workspace tests, deterministic CLI behavior without Python on PATH, documentation and links. |
+
+## JS — JavaScript and JSX
+
+Extend the TypeScript and TSX paths after PY6. Keep the existing policy defaults, grammar boundaries and deterministic reports.
+
+| Task | Requires | Scope and acceptance |
+| --- | --- | --- |
+| JS1 — Parse JavaScript | PY6 | Parser, analysis. Load the JavaScript grammar for .js, .jsx, .mjs and .cjs. Check Unicode, malformed syntax, functions, parameter bindings, classes, JSX and React evidence. |
+| JS2 — Reuse analysis | JS1 | Parser, analysis. Compare hand-scored metrics, shared checks and duplication with TypeScript. Isolate type-specific rules. Check static ES modules, literal CommonJS requires, shadowing and ambiguous mixed-language paths. |
+| JS3 — Integrate scans | JS2 | CLI. Check discovery, exclusions and JSON tags in local and Git scans. Test strict gates, complexity-only mode and snapshot migration with and without JavaScript. |
+| JS4 — Verify contracts | JS3 | All crates, docs. Run the workspace checks, verify examples, dependency direction, links and mixed-language regressions. |

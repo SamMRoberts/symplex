@@ -1404,3 +1404,111 @@ fn python_git_compares_each_revisions_source_roots() {
     assert_eq!(git(root, &["rev-parse", "HEAD"]), before);
     assert_eq!(fs::read_to_string(meta).unwrap(), project("live"));
 }
+
+#[test]
+fn javascript_discovery_and_policy() {
+    let t = tempdir().unwrap();
+    let dir = t.path();
+    for (name, src) in [
+        ("a.js", "function f(x){return x;log();}"),
+        (
+            "b.jsx",
+            "import {useState} from 'react'; export function App(ok){if(ok) useState(0); return <div/>;}",
+        ),
+        ("c.mjs", "export const count = 1;"),
+        ("d.cjs", "module.exports = require('./a.js');"),
+        ("ignored.JS", "syntax error #"),
+    ] {
+        fs::write(dir.join(name), src).unwrap();
+    }
+    let d = document(run(dir, &["--mode", "strict"]), 1);
+    let files = d["files"].as_array().unwrap();
+    assert_eq!(
+        files
+            .iter()
+            .map(|f| f["language"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["javascript", "jsx", "javascript", "javascript"]
+    );
+    assert_eq!(d["coverage"]["complete"], true);
+    assert_eq!(d["findings"][0]["rule"], "quality.unreachable");
+    assert_eq!(d["findings"][1]["rule"], "react.conditional-state");
+    let filtered = document(
+        run(
+            dir,
+            &[
+                "--include",
+                "**/*.jsx",
+                "--rule",
+                "react.conditional-state=off",
+            ],
+        ),
+        0,
+    );
+    assert_eq!(filtered["files"].as_array().unwrap().len(), 1);
+    assert_eq!(filtered["findings"], json!([]));
+    let focused = document(
+        run(
+            dir,
+            &["--complexity-only", "--rule", "quality.cyclomatic=1"],
+        ),
+        0,
+    );
+    assert_eq!(focused["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(focused["findings"][0]["rule"], "quality.cyclomatic");
+}
+
+#[test]
+fn javascript_snapshot_tracks_only_selected_inputs() {
+    let t = tempdir().unwrap();
+    let dir = t.path();
+    fs::write(dir.join("a.ts"), "export const n = 1;").unwrap();
+    document(run(dir, &WRITE), 0);
+    let snap = dir.join("review.json");
+    let prior = fs::read(&snap).unwrap();
+    let file = dir.join("b.mjs");
+    fs::write(&file, "export const b = 1;").unwrap();
+    assert_eq!(
+        document(run(dir, &READ), 3)["comparison_error"],
+        "incompatible_snapshot"
+    );
+    assert_eq!(fs::read(&snap).unwrap(), prior);
+    document(run(dir, &WRITE), 0);
+    document(run(dir, &READ), 0);
+    fs::remove_file(file).unwrap();
+    document(run(dir, &READ), 0);
+    fs::write(&snap, &prior).unwrap();
+    document(run(dir, &READ), 0);
+}
+
+#[test]
+fn javascript_git_resolves_mixed_sources() {
+    let t = repository();
+    let root = t.path();
+    let view = root.join("app.jsx");
+    fs::write(root.join("model.ts"), "export const data=1;").unwrap();
+    fs::write(&view, "export const View=()=> <div/>;").unwrap();
+    let before = commit(root);
+    fs::write(
+        &view,
+        "import {data} from './model'; export const View=()=> <div>{data}</div>;",
+    )
+    .unwrap();
+    let doc = document(
+        run(
+            root,
+            &[
+                "--git",
+                "HEAD",
+                "--mode",
+                "regression",
+                "--forbid",
+                "app.jsx=model.ts",
+            ],
+        ),
+        1,
+    );
+    assert_eq!(doc["changes"]["added"], json!([0]));
+    assert_eq!(doc["findings"][0]["rule"], "architecture.forbidden-import");
+    assert_eq!(git(root, &["rev-parse", "HEAD"]), before);
+}

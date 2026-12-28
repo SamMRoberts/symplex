@@ -26,6 +26,7 @@ impl SyntaxFacts {
                 | "field_declaration"
                 | "property_signature"
                 | "pair"
+                | "field_definition"
                 | "public_field_definition"
                 | "jsx_attribute"
                 | "pair_pattern"
@@ -121,7 +122,7 @@ fn binding_scope(
         "let_declaration" if field("pattern") => {
             ByteSpan::new(source, parent.end_byte(), scope.end()).map(Some)
         }
-        "closure_parameters" => Ok(Some(scope)),
+        "closure_parameters" | "formal_parameters" => Ok(Some(scope)),
         "catch_declaration" | "required_parameter" | "optional_parameter" | "parameter"
             if field("pattern") || field("name") =>
         {

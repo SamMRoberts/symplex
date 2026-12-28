@@ -80,7 +80,10 @@ fn exported(node: Node<'_>) -> u64 {
 fn visible(node: Node<'_>, text: &str) -> bool {
     if !matches!(
         node.kind(),
-        "public_field_definition" | "method_definition" | "abstract_method_signature"
+        "field_definition"
+            | "public_field_definition"
+            | "method_definition"
+            | "abstract_method_signature"
     ) {
         return false;
     }
@@ -89,9 +92,11 @@ fn visible(node: Node<'_>, text: &str) -> bool {
     {
         return false;
     }
-    node.child_by_field_name("name").is_some_and(|x| {
-        x.kind() != "private_property_identifier" && &text[x.byte_range()] != "constructor"
-    })
+    node.child_by_field_name("name")
+        .or_else(|| node.child_by_field_name("property"))
+        .is_some_and(|x| {
+            x.kind() != "private_property_identifier" && &text[x.byte_range()] != "constructor"
+        })
 }
 
 fn csharp_counts(body: Node<'_>, text: &str) -> (u64, u64) {
@@ -128,7 +133,11 @@ fn class_counts(body: Node<'_>, text: &str) -> (u64, u64) {
     let mut fields = 0;
     let mut public = 0;
     for member in items(body) {
-        if member.kind() == "public_field_definition" && !token(member, "static") {
+        if matches!(
+            member.kind(),
+            "field_definition" | "public_field_definition"
+        ) && !token(member, "static")
+        {
             fields += 1;
         }
         if member.kind() == "method_definition"

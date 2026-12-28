@@ -1,6 +1,6 @@
 # Symplex
 
-Symplex is a static analysis tool for Rust, TypeScript, TSX, C#, and Python. It uses Tree-sitter to map symbols and dependencies, measure code complexity, and flag issues such as explicit TypeScript `any` annotations or conditional React state hooks. Run it locally to review findings or in CI to enforce quality rules against a Git or snapshot baseline.
+Symplex is a static analysis tool for Rust, JavaScript, JSX, TypeScript, TSX, C#, and Python. It uses Tree-sitter to map symbols and dependencies, measure code complexity, and flag issues such as explicit TypeScript `any` annotations or conditional React state hooks. Run it locally to review findings or in CI to enforce quality rules against a Git or snapshot baseline.
 
 ## Install from a release package
 
@@ -74,7 +74,7 @@ Run `symplex --help` for a quick start or `symplex scan --help` for options and 
 symplex scan . --local
 ```
 
-Replace `.` with any directory path to choose a different scan root. Symplex discovers `.rs`, `.ts`, `.tsx`, `.cs`, `.py`, and `.pyi` files and skips common dependency and build directories such as `node_modules` and `target`. The text report opens and closes with the result. Each file has a heading followed by its findings in source order. Look for `[BLOCKING]` to see which warnings failed a quality gate.
+Replace `.` with any directory path to choose a different scan root. Symplex discovers `.rs`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.cs`, `.py`, and `.pyi` files and skips common dependency and build directories such as `node_modules` and `target`. The text report opens and closes with the result. Each file has a heading followed by its findings in source order. Look for `[BLOCKING]` to see which warnings failed a quality gate.
 
 For example, a strict scan of a Git repository with two files and one blocking warning might print the following.
 
@@ -105,6 +105,17 @@ Local scans default to advisory mode. Check the summary for partial coverage eve
 | `1` | Quality gate failed |
 | `2` | Invalid invocation, configuration, or scan root, or a discovery limit was exceeded |
 | `3` | Required scan, comparison, or output could not complete |
+
+## Scan JavaScript and JSX
+
+A normal scan includes JavaScript alongside TypeScript. To focus on JavaScript or measure complexity across a mixed project, run either command below.
+
+```sh
+symplex scan . --local --include '**/*.js' --include '**/*.jsx' --include '**/*.mjs' --include '**/*.cjs'
+symplex scan . --local --complexity-only --format json
+```
+
+JavaScript uses the same [quality and React checks](docs/specifications/Rules.md#javascript-and-jsx) as TypeScript where the syntax applies. Symplex follows [static imports and literal CommonJS requires](docs/specifications/Metrics.md#resolution) without running Node.js. Explicitly generated files provide context only. If an older snapshot predates JavaScript coverage, [refresh it](docs/specifications/Quality-Gates.md#javascript-snapshots) when selecting JavaScript or use a Git comparison.
 
 ## Scan Python projects
 
@@ -150,7 +161,7 @@ Enable the God Class, magic value and duplication reviews together with this com
 symplex scan . --local --rule quality.god-class=on --rule quality.magic-values=on --rule quality.duplication=on
 ```
 
-The defaults require both more than 20 methods and combined complexity above 50, at least three uses of a literal per file, or at least 50 matching tokens per copy. Duplication follows consistent local renames and preserves literal values. Python, C# and Rust each have their own comparison group. TS and TSX share one.
+The defaults require both more than 20 methods and combined complexity above 50, at least three uses of a literal per file, or at least 50 matching tokens per copy. Duplication follows consistent local renames and preserves literal values. Python, C# and Rust each have their own comparison group. JavaScript, JSX, TypeScript and TSX share one.
 
 For a shared policy, use `symplex.json` at the scan root. This example promotes only the duplication review to a warning.
 

@@ -113,7 +113,7 @@ impl<'a> File<'a> {
         Self {
             path: analysis.coverage.path.clone(),
             language: match analysis.language {
-                Language::Tsx => Language::TypeScript,
+                Language::Tsx | Language::JavaScript | Language::Jsx => Language::TypeScript,
                 language => language,
             },
             source,

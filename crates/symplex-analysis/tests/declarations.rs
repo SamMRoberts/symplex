@@ -56,7 +56,7 @@ fn analysis_preserves_failures_and_isolates_inputs() {
     assert_eq!(failed.coverage.status, InputStatus::Failed);
     assert!(failed.declarations.is_empty());
     assert_eq!(first, analyze(path, b"fn run() {}").unwrap());
-    let other = LogicalPath::new("lib.js").unwrap();
+    let other = LogicalPath::new("lib.rb").unwrap();
     assert_eq!(
         analyze(other.clone(), b""),
         Err(ParseError::UnsupportedExtension(other))

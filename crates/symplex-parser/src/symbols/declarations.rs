@@ -7,7 +7,9 @@ pub(super) fn kind(node: Node<'_>, language: Language) -> Option<DeclarationKind
         Language::Python => super::python::kind(node),
         Language::CSharp => csharp_kind(node),
         Language::Rust => rust_kind(node),
-        Language::TypeScript | Language::Tsx => typescript_kind(node),
+        Language::TypeScript | Language::Tsx | Language::JavaScript | Language::Jsx => {
+            script_kind(node)
+        }
     }
 }
 
@@ -111,7 +113,7 @@ fn rust_kind(node: Node<'_>) -> Option<DeclarationKind> {
     })
 }
 
-fn typescript_kind(node: Node<'_>) -> Option<DeclarationKind> {
+fn script_kind(node: Node<'_>) -> Option<DeclarationKind> {
     use DeclarationKind::*;
     Some(match node.kind() {
         "internal_module" | "module" => Module,
@@ -123,14 +125,19 @@ fn typescript_kind(node: Node<'_>) -> Option<DeclarationKind> {
             Function
         }
         "method_definition" | "method_signature" | "abstract_method_signature" => Method,
-        "variable_declarator" if node.child_by_field_name("name")?.kind() == "identifier" => {
-            match bound_callable(node).map(|n| n.kind()) {
-                Some("arrow_function") => ArrowFunction,
-                Some(_) => Function,
-                None => Variable,
-            }
-        }
+        "variable_declarator" => return script_variable(node),
         _ => return None,
+    })
+}
+
+fn script_variable(node: Node<'_>) -> Option<DeclarationKind> {
+    if node.child_by_field_name("name")?.kind() != "identifier" {
+        return None;
+    }
+    Some(match bound_callable(node).map(|n| n.kind()) {
+        Some("arrow_function") => DeclarationKind::ArrowFunction,
+        Some(_) => DeclarationKind::Function,
+        None => DeclarationKind::Variable,
     })
 }
 
