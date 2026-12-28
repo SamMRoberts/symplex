@@ -4,9 +4,16 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Version change (release bumps require main)
+        type: choice
+        default: Build only
+        options: [Build only, Patch, Minor, Major]
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   prepare:
@@ -17,6 +24,9 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
       builds: ${{ steps.plan.outputs.builds }}
+      patch: ${{ steps.plan.outputs.patch }}
+      tree: ${{ steps.plan.outputs.tree }}
+      resume: ${{ steps.plan.outputs.resume }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -24,10 +34,21 @@ jobs:
       - run: python3 -B .github/scripts/test_release.py
       - name: Check version and select native builds
         id: plan
+        env:
+          BUMP: ${{ inputs.bump }}
+          GH_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: "!gh auth git-credential"
         run: python3 .github/scripts/release.py prepare
 
   build:
     needs: prepare
+    if: needs.prepare.outputs.resume != 'true'
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TREE: ${{ needs.prepare.outputs.tree }}
+      PATCH: ${{ needs.prepare.outputs.patch }}
     name: Build ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -43,11 +64,16 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+      - name: Verify candidate tree and locked version
+        shell: bash
+        run: |
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          "$python" -B .github/scripts/release.py checkout
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked -p symplex-cli --bin symplex
       - name: Package and test the extracted CLI
         env:
-          VERSION: ${{ needs.prepare.outputs.version }}
           TARGET_NAME: ${{ matrix.target }}
         shell: bash
         run: |
@@ -64,25 +90,56 @@ jobs:
 
   draft:
     needs: [prepare, build]
-    if: github.event_name == 'push' && needs.prepare.outputs.tag != ''
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.tag != '' &&
+      (needs.build.result == 'success' ||
+       (needs.prepare.outputs.resume == 'true' && needs.build.result == 'skipped'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
+      actions: read
       contents: write
-    concurrency: symplex-release-${{ github.ref }}
+    concurrency: symplex-release-${{ needs.prepare.outputs.tag }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      TREE: ${{ needs.prepare.outputs.tree }}
+      PATCH: ${{ needs.prepare.outputs.patch }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          sparse-checkout: .github/scripts
+          fetch-depth: 0
+      - run: python3 -B .github/scripts/release.py checkout
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: symplex-*
           path: dist
           merge-multiple: true
           skip-decompress: true
-      - name: Create and verify the draft release
+      - name: Verify original archives and identify retries
+        id: record
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: python3 .github/scripts/release.py draft
+          RESUME: ${{ needs.prepare.outputs.resume }}
+        run: python3 -B .github/scripts/release.py record
+      - name: Preserve package identities before changing refs
+        if: steps.record.outputs.resume != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: release-run.json
+          archive: false
+          if-no-files-found: error
+      - name: Finalize refs and verify draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME: ${{ steps.record.outputs.resume }}
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: "!gh auth git-credential"
+        run: python3 -B .github/scripts/release.py draft
+      - name: Explain safe recovery
+        if: failure()
+        run: |
+          echo "Inspect the tag, draft and original artifacts before retrying this run." >> "$GITHUB_STEP_SUMMARY"
+          echo "Use [Re-run failed jobs]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID). Do not request a new bump to resume an upload." >> "$GITHUB_STEP_SUMMARY"
