@@ -50,6 +50,7 @@ impl SyntaxFacts {
         let Some(mut function) = node
             .child_by_field_name("function")
             .or_else(|| node.child_by_field_name("constructor"))
+            .or_else(|| node.child_by_field_name("type"))
         else {
             return Ok(());
         };
@@ -61,7 +62,7 @@ impl SyntaxFacts {
             None => (function, None),
         };
         let kind = match (node.kind(), receiver, function.kind()) {
-            ("new_expression", _, _) => CallKind::Constructor,
+            ("new_expression" | "object_creation_expression", _, _) => CallKind::Constructor,
             (_, Some(_), _) => CallKind::Member,
             (_, _, "identifier") => CallKind::Direct,
             _ => CallKind::Dynamic,
@@ -94,6 +95,7 @@ fn reference(
 fn member(node: Node<'_>) -> Option<(Node<'_>, Node<'_>)> {
     let (field, receiver) = match node.kind() {
         "field_expression" => ("field", "value"),
+        "member_access_expression" => ("name", "expression"),
         "member_expression" => ("property", "object"),
         "scoped_identifier" => ("name", "path"),
         _ => return None,
@@ -119,7 +121,7 @@ fn binding_scope(
             ByteSpan::new(source, parent.end_byte(), scope.end()).map(Some)
         }
         "closure_parameters" => Ok(Some(scope)),
-        "required_parameter" | "optional_parameter" | "parameter"
+        "catch_declaration" | "required_parameter" | "optional_parameter" | "parameter"
             if field("pattern") || field("name") =>
         {
             Ok(Some(scope))

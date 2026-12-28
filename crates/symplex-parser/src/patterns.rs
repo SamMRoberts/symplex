@@ -58,7 +58,7 @@ impl LocalFacts {
                     });
                 }
             }
-            "block" | "statement_block" | "switch_case" | "switch_default" => {
+            "block" | "statement_block" | "switch_section" | "switch_case" | "switch_default" => {
                 if let Some(owner) = owner {
                     self.sequences.push(sequence(node, owner, text)?);
                 }
@@ -66,6 +66,36 @@ impl LocalFacts {
             _ => self.declaration(node, text, lang, owner, in_test)?,
         }
         Ok(())
+    }
+
+    fn observe_static(&mut self, node: Node<'_>, site: Site) {
+        if node
+            .named_children(&mut node.walk())
+            .any(|n| n.kind() == "mutable_specifier")
+        {
+            self.mutable_globals.push(site);
+        }
+    }
+
+    fn csharp_variable(&mut self, node: Node<'_>, text: &str, site: Site) {
+        let Some(stmt) = node.parent().and_then(|x| x.parent()) else {
+            return;
+        };
+        match stmt.kind() {
+            "local_declaration_statement" if site.owner.is_some() => {
+                self.private_bindings.push(site)
+            }
+            "field_declaration" => {
+                let modifier = |s: &str| {
+                    stmt.named_children(&mut stmt.walk())
+                        .any(|n| n.kind() == "modifier" && &text[n.byte_range()] == s)
+                };
+                if modifier("static") && !modifier("readonly") && !modifier("const") {
+                    self.mutable_globals.push(site);
+                }
+            }
+            _ => {}
+        }
     }
 
     fn declaration(
@@ -90,12 +120,11 @@ impl LocalFacts {
         };
         let site = |target| checked_span(target, text).map(|span| Site { span, owner });
         if node.kind() == "static_item" {
-            if node
-                .named_children(&mut node.walk())
-                .any(|n| n.kind() == "mutable_specifier")
-            {
-                self.mutable_globals.push(site(name)?);
-            }
+            self.observe_static(node, site(name)?);
+            return Ok(());
+        }
+        if lang == Language::CSharp {
+            self.csharp_variable(node, text, site(name)?);
             return Ok(());
         }
         if mutable_module_variable(node) {
@@ -407,8 +436,19 @@ impl DuplicateFacts {
                 self.blocks.push(Block { owner, statements });
             }
         }
-        if matches!(n.kind(), "arrow_function" | "closure_expression")
-            && let Some(body) = n.child_by_field_name("body")
+        if n.kind() == "arrow_expression_clause"
+            && let Some(owner) = owner
+            && let Some(body) = n.named_child(0)
+        {
+            self.blocks.push(Block {
+                owner,
+                statements: vec![checked_span(body, text)?],
+            });
+        }
+        if matches!(
+            n.kind(),
+            "arrow_function" | "closure_expression" | "lambda_expression"
+        ) && let Some(body) = n.child_by_field_name("body")
             && !matches!(body.kind(), "block" | "statement_block")
         {
             self.blocks.push(Block {
@@ -430,25 +470,29 @@ impl DuplicateFacts {
             "let_declaration" | "parameter" | "required_parameter" | "optional_parameter" => n
                 .child_by_field_name("pattern")
                 .or_else(|| n.child_by_field_name("name")),
+            "implicit_parameter" => Some(n),
             "arrow_function" => n.child_by_field_name("parameter"),
             "identifier" if n.parent().is_some_and(|p| p.kind() == "closure_parameters") => Some(n),
-            "call_expression" | "new_expression" => {
-                let callee = n
-                    .child_by_field_name("function")
-                    .or_else(|| n.child_by_field_name("constructor"));
-                self.fixed
-                    .extend(callee.map(|f| checked_span(f, text)).transpose()?);
-                None
-            }
-            "shorthand_property_identifier" | "shorthand_field_identifier" => {
-                self.fixed.push(checked_span(n, text)?);
-                None
-            }
-            _ => None,
+            _ => return self.fixed_name(n, text),
         };
-        if let Some(name) = binding.filter(|b| b.kind() == "identifier") {
+        if let Some(name) =
+            binding.filter(|b| matches!(b.kind(), "identifier" | "implicit_parameter"))
+        {
             self.bindings.push(checked_span(name, text)?);
         }
+        Ok(())
+    }
+
+    fn fixed_name(&mut self, n: Node<'_>, text: &str) -> Result<(), SpanError> {
+        let name = match n.kind() {
+            "invocation_expression" | "call_expression" | "new_expression" => n
+                .child_by_field_name("function")
+                .or_else(|| n.child_by_field_name("constructor")),
+            "shorthand_property_identifier" | "shorthand_field_identifier" => Some(n),
+            _ => None,
+        };
+        self.fixed
+            .extend(name.map(|f| checked_span(f, text)).transpose()?);
         Ok(())
     }
 }

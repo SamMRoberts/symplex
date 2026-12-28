@@ -130,7 +130,7 @@ impl Facts {
                 scope.cleanup = true;
                 scope.caught = false;
             }
-            "statement_block" if scope.cleanup => {
+            "block" | "statement_block" if scope.cleanup => {
                 scope.caught |= node.parent().is_some_and(|p| protected_body(p, node));
             }
             "catch_clause" => self.handler(node, text, scope)?,
@@ -155,6 +155,9 @@ impl Facts {
         let Some(body) = node.child_by_field_name("body") else {
             return Ok(());
         };
+        if items(node).any(|n| matches!(n.kind(), "catch_declaration" | "catch_filter_clause")) {
+            return Ok(());
+        }
         if !items(body).any(executable) {
             return Ok(());
         }
@@ -269,7 +272,8 @@ fn descendants(root: Node<'_>) -> Option<Vec<Node<'_>>> {
 
 fn protected_body(statement: Node<'_>, block: Node<'_>) -> bool {
     statement.kind() == "try_statement"
-        && statement.child_by_field_name("handler").is_some()
+        && (statement.child_by_field_name("handler").is_some()
+            || items(statement).any(|c| c.kind() == "catch_clause"))
         && statement.child_by_field_name("body") == Some(block)
 }
 

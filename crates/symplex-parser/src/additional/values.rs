@@ -109,7 +109,9 @@ impl Facts {
             "object" => self
                 .keys
                 .push((site(node, text, scope)?, object_keys(node, text)?)),
-            "call_expression" => self.invocation(node, text, scope, in_test)?,
+            "invocation_expression" | "call_expression" => {
+                self.invocation(node, text, scope, in_test)?
+            }
             _ => {}
         }
         Ok(())
@@ -123,7 +125,13 @@ impl Facts {
         else {
             return Ok(());
         };
-        let rhs = node.child_by_field_name("value");
+        let rhs = node.child_by_field_name("value").or_else(|| {
+            if token(node, "=") {
+                items(node).find(|c| c.start_byte() >= name.end_byte())
+            } else {
+                None
+            }
+        });
         let statement = statement(node);
         // TypeScript var declarations belong to the callable, even inside a block.
         let block = if statement.kind() == "variable_declaration" {
@@ -244,6 +252,11 @@ impl Facts {
             asynchronous: scope.asynchronous,
         });
         for (i, arg) in items(args).enumerate() {
+            let arg = if arg.kind() == "argument" {
+                items(arg).last().unwrap_or(arg)
+            } else {
+                arg
+            };
             if string_value(arg) {
                 self.literals.push(LiteralValue {
                     name: site(name, text, scope)?,
@@ -288,6 +301,13 @@ impl Facts {
 }
 
 fn statement(node: Node<'_>) -> Node<'_> {
+    if let Some(stmt) = node
+        .parent()
+        .and_then(|n| n.parent())
+        .filter(|p| p.kind() == "local_declaration_statement")
+    {
+        return stmt;
+    }
     node.parent()
         .filter(|p| {
             matches!(

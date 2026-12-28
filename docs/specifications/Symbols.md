@@ -18,6 +18,7 @@ Invalid UTF-8 produces a file-level `InvalidUtf8` diagnostic before span constru
 | --- | --- | --- |
 | `.rs` | Rust | A generic function and two methods with the same name in different implementations |
 | `.ts` | TypeScript | A type assertion such as `<User>value` and an exported arrow function |
+| `.cs` | C# | File-scoped namespaces, partial classes, records, local functions and lambdas |
 | `.tsx` | TSX | A component returning `<User />` and a hook call |
 
 The [TypeScript grammar crate](https://docs.rs/tree-sitter-typescript/latest/tree_sitter_typescript/) includes both dialects. [The parser](../../crates/symplex-parser/src/lib.rs) selects by exact, case-sensitive extension. Unsupported file types are outside discovery scope. An unsupported explicit path returns `ParseError::UnsupportedExtension`. Inputs larger than `u32::MAX` bytes exceed Tree-sitter's byte range and return `ParseError::InputTooLarge`.
@@ -32,7 +33,9 @@ Use [`symplex_analysis::analyze(LogicalPath, &[u8])`](../../crates/symplex-analy
 
 ### Declarations and scopes
 
-The declaration span identifies a declaration within one input. Follow `scope` to the enclosing declaration span to reconstruct the qualified name. Rust implementations use the written type as their name, so `impl A` and `impl B` can both declare `run`. The signature ends before the body, with trailing whitespace removed. Bodyless items use the entire declaration. Visibility records explicit Rust and TypeScript modifiers.
+The declaration span identifies a declaration within one input. Follow `scope` to the enclosing declaration span to reconstruct the qualified name. Rust implementations use the written type as their name, so `impl A` and `impl B` can both declare `run`. The signature ends before the body, with trailing whitespace removed. Bodyless items use the entire declaration. Visibility records explicit Rust, C# and TypeScript modifiers.
+
+C# maps namespaces to modules, records to classes, fields and properties to variable records, and constructors and operators to methods. Explicit accessors, local functions and lambdas retain their own execution boundaries. A `using` directive records the target and optional alias. Method overloads may share a name. Binding candidates alone do not identify a runtime target. See [project resolution](Metrics.md#c-projects).
 
 Rust covers modules, structs, enums, unions, traits, implementations, type aliases, constants, statics, functions and methods. Both TypeScript dialects cover named modules, classes, interfaces, enums, type aliases, functions, methods and simple variable declarators. A directly bound arrow or function expression uses its variable name and declarator range. For `export const run = () => read();`, the signature is `run = () =>` and the separate export range covers the full statement.
 

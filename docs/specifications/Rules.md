@@ -40,6 +40,23 @@ For unused code, restrict suggestions to simple private bindings in complete fil
 
 **Magic values.** Group exact source spellings, so number and string tokens, quote styles and numeric formats stay distinct. Report the first location, occurrence count and all spans. Exclude common zero and unit values, empty strings, direct named constant initializers, import paths, JSX text and attributes, and recognizable logging calls. Context filtering is syntactic. Custom logging wrappers, translation helpers and unrelated values with the same spelling can still match.
 
+## C# checks
+
+[CS16–CS24](../Development-Plan.md#cs-c-parsing-and-analysis) reuse the standard limits, applicable shared checks, optional duplication and confirmed architecture rules. Empty catches use `quality.empty-handler`. Typed and filtered catches stay clear of the optional catch-all check. Synchronous waits on recognizable tasks and thread sleeps in async bodies use `quality.blocking-async`. Mutable static fields use `quality.global-mutable-state`. TypeScript, React and Rust checks remain specific to their languages.
+
+| Rule | Default | Evidence and boundaries |
+| --- | --- | --- |
+| `csharp.rethrow` | Warning | Throwing the unchanged caught variable resets the stack trace. A bare rethrow, wrapper or reassigned binding stays clear. |
+| `csharp.return-disposed` | Warning | A direct return of a recognized stream acquired with `using` or `await using` leaves the caller with a disposed resource. Returning data read from it is fine. |
+| `csharp.null-dereference` | Warning | A local or parameter has an immediate member read in its own `is null` branch. Skip intervening statements and method calls that could be null-safe extensions. |
+| `csharp.async-void` | Review | Named async methods returning void cannot be awaited. Skip recognizable event signatures, observed subscriptions and overrides. |
+| `csharp.broken-null-chain` | Review | Parentheses in `(user?.Name).Length` interrupt null propagation. A following conditional access stays clear. |
+| `csharp.shared-lock` | Review | Locks on `this`, type objects or string literals can be shared unexpectedly. Prefer a private lock object. |
+| `csharp.missing-disposal` | Off | Review a local stream with no visible cleanup. Skip uncertain ownership and transfers. |
+| `csharp.http-client-loop` | Off | Review parameterless HTTP client construction inside a loop. Factory calls and reuse stay clear. |
+
+Use `--rule ID=on` or `--rule ID=off`. Review findings require explicit promotion to block. Framework type names are structural hints. Local shadowing and aliases can prevent matches, and symbols in other assemblies can share these names. See the [C# fixtures](../../crates/symplex-analysis/tests/csharp.rs) for boundaries.
+
 ## Additional local checks
 
 These 25 checks use the [local rule registry](../../crates/symplex-analysis/src/rules/registry.rs). Pass one `--rule ID=VALUE` per setting or add the same assignments to the `rules` array in `symplex.json`. Every rule accepts `off`. A warning can block the active gate. A review is informational unless explicitly promoted with `--severity ID=warning`. The [fixtures](../../crates/symplex-analysis/tests/additional.rs) show matching and excluded cases.
@@ -94,7 +111,7 @@ Shared mutable default arguments remain deferred. Rust has no default arguments 
 
 ## Structural duplication
 
-Use repository `scan` for same-file and cross-file copies. The single-buffer `check` has no duplication index. Compare Rust with Rust and TypeScript with TSX. Analyze callable bodies, expression bodies and runs of consecutive sibling statements in intact blocks. Count keywords, names, operators, literals and punctuation. For example, `let total = price * tax;` contributes seven tokens. Block delimiters surrounding the selected run stay outside it. Ignore comments and formatting between tokens.
+Use repository `scan` for same-file and cross-file copies. The single-buffer `check` has no duplication index. Compare C# with C#, Rust with Rust and TypeScript with TSX. Analyze callable bodies, expression bodies and runs of consecutive sibling statements in intact blocks. Count keywords, names, operators, literals and punctuation. For example, `let total = price * tax;` contributes seven tokens. Block delimiters surrounding the selected run stay outside it. Ignore comments and formatting between tokens.
 
 Verify each candidate with a fresh one-to-one correspondence of known parameters and simple local bindings. Keep operators, literal spellings, properties, call targets and unresolved names distinct. An altered literal interrupts that run. Prefer longer non-overlapping matches and emit one finding per selected occurrence with one peer location. Similar boilerplate can be intentional. Destructuring, ambiguous binding and dialect-specific syntax can prevent a match.
 
@@ -102,7 +119,7 @@ The repository index accepts up to 1,000,000 input tokens from files with eligib
 
 ## General quality
 
-Each rule supports Rust, TypeScript and TSX and requires a reliable [version 1 callable measurement](Metrics.md#per-callable). Each has warning severity and high confidence. The primary span and owner both identify the measured callable, including anonymous callbacks. Evidence contains the value, configured limit and direction (`Maximum`). Only values strictly above an enabled limit trigger. Unavailable scores produce no finding. See the [boundary tests](../../crates/symplex-analysis/tests/limits.rs).
+Each rule supports Rust, TypeScript, TSX and C# and requires a reliable [version 1 callable measurement](Metrics.md#per-callable). Each has warning severity and high confidence. The primary span and owner both identify the measured callable, including anonymous callbacks. Evidence contains the value, configured limit and direction (`Maximum`). Only values strictly above an enabled limit trigger. Unavailable scores produce no finding. See the [boundary tests](../../crates/symplex-analysis/tests/limits.rs).
 
 | ID | Measure and risk | Review consideration and remedy |
 | --- | --- | --- |
@@ -130,7 +147,7 @@ React checks use named imports, aliases, and default or namespace members. A con
 
 ## Architecture checks
 
-**Implemented in F3.** Call [`graph.check_architecture(&policy)`](../../crates/symplex-analysis/src/graph/architecture.rs) on a [dependency graph](Metrics.md#repository-graph). `ArchitecturePolicy::default()` checks cycles and has no forbidden pairs. Both support Rust, TS and TSX and produce high-confidence warnings based on confirmed structural edges. An unresolved alias, ambiguous candidate, external package or speculative call cannot establish a violation. Check graph coverage separately.
+**Implemented in F3.** Call [`graph.check_architecture(&policy)`](../../crates/symplex-analysis/src/graph/architecture.rs) on a [dependency graph](Metrics.md#repository-graph). `ArchitecturePolicy::default()` checks cycles and has no forbidden pairs. Both support Rust, TS, TSX and C# and produce high-confidence warnings based on confirmed structural edges. An unresolved alias, ambiguous candidate, external package or speculative call cannot establish a violation. Check graph coverage separately.
 
 | Stable architecture ID | Required evidence | Risk, limits and remediation |
 | --- | --- | --- |

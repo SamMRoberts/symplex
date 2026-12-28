@@ -238,6 +238,70 @@ impl Rule for GraphRule {
 // Register each built-in once, grouped by the input its check needs.
 pub(super) static SYNTAX: &[SyntaxRule] = &[
     SyntaxRule {
+        id: RuleId::CSharpAsyncVoid,
+        check: super::csharp::async_void,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_async_void),
+        metadata: RuleMetadata::review(
+            "An async void method cannot be awaited. Return Task unless a void signature is required.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpBrokenNullChain,
+        check: super::csharp::broken_null_chain,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_broken_null_chain),
+        metadata: RuleMetadata::review(
+            "Parentheses interrupt conditional access. Check for null before continuing the chain.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpHttpClientLoop,
+        check: super::csharp::http_client_loop,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_http_client_loop),
+        metadata: RuleMetadata::review(
+            "Repeated HTTP client construction can exhaust connections. Reuse a client or use a factory.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpMissingDisposal,
+        check: super::csharp::missing_disposal,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_missing_disposal),
+        metadata: RuleMetadata::review(
+            "This local stream has no visible cleanup. Check ownership and consider a using declaration.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpNullDereference,
+        check: super::csharp::null_dereference,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_null_dereference),
+        metadata: RuleMetadata::warning(
+            "The null branch dereferences the checked value. Return early or use a safe fallback.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpRethrow,
+        check: super::csharp::rethrow,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_rethrow),
+        metadata: RuleMetadata::warning(
+            "Rethrowing the caught exception resets its stack trace. Use a bare throw to preserve it.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpReturnDisposed,
+        check: super::csharp::return_disposed,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_return_disposed),
+        metadata: RuleMetadata::warning(
+            "The returned stream is disposed before the caller receives it. Transfer ownership or return the data instead.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::CSharpSharedLock,
+        check: super::csharp::shared_lock,
+        option: SyntaxOption::Toggle(|o| &mut o.csharp_shared_lock),
+        metadata: RuleMetadata::review(
+            "Other code can lock this object. Use a dedicated private lock.",
+        ),
+    },
+    SyntaxRule {
         id: RuleId::SelfAssignment,
         check: super::state::self_assignment,
         option: SyntaxOption::Toggle(|o| &mut o.self_assignment),

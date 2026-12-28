@@ -26,8 +26,17 @@ fn parent<'a>(prepared: &Prepared, path: &'a LogicalPath) -> io::Result<(Directo
     Ok((dir, name))
 }
 
-fn policy(settings: &Settings) -> Value {
+fn policy(settings: &Settings, csharp: bool) -> Value {
     let mut value = json::policy(&settings.policy, settings);
+    if csharp {
+        value["csharp"] = json!(1);
+    } else {
+        for field in ["rules", "severity"] {
+            if let Some(map) = value[field].as_object_mut() {
+                map.retain(|name, _| !name.starts_with("csharp."));
+            }
+        }
+    }
     compact(&mut value);
     value
 }
@@ -90,7 +99,7 @@ pub(crate) fn write(
     let findings = baseline.findings.iter().map(encode).collect::<Vec<_>>();
     let mut doc = json!({
         "snapshot_version":VERSION,"report_version":REPORT_VERSION,
-        "revision":revision,"complete":true,"policy":policy(&prepared.settings),
+        "revision":revision,"complete":true,"policy":policy(&prepared.settings,super::has_csharp(&prepared.inputs)),
         "findings":findings,
     });
     doc["checksum"] = Value::String(checksum(&doc));
@@ -135,7 +144,11 @@ pub(crate) fn load(
     compact(&mut doc["policy"]);
     if doc["snapshot_version"] != VERSION
         || doc["report_version"] != REPORT_VERSION
-        || doc["policy"] != policy(&prepared.settings)
+        || doc["policy"]
+            != policy(
+                &prepared.settings,
+                super::has_csharp(&prepared.inputs) || doc["policy"]["csharp"] == 1,
+            )
     {
         return Err(STALE);
     }

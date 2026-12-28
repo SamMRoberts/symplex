@@ -88,10 +88,17 @@ impl MetricFacts {
         let mut cursor = root.walk();
         let mut parents = Vec::new();
         let mut context = Context::default();
+        let entry = top_level(root, source)?;
+        let has_entry = entry.is_some();
+        self.callables.extend(entry);
         loop {
             let node = cursor.node();
             if usable(node) {
-                let child = self.visit(node, cursor.field_name(), source, context)?;
+                let mut current = context;
+                if has_entry && node.kind() == "global_statement" {
+                    current.owner = Some(0);
+                }
+                let child = self.visit(node, cursor.field_name(), source, current)?;
                 if let Some(token) = tokens::token(node, source)? {
                     self.tokens.push(token);
                 } else if cursor.goto_first_child() {
@@ -126,7 +133,9 @@ impl MetricFacts {
             Some(index) => &mut self.callables[index].flow,
             None => &mut self.top_level,
         };
-        if field == Some("condition") {
+        if field == Some("condition")
+            || matches!(node.kind(), "when_clause" | "catch_filter_clause")
+        {
             let span = checked_span(node, source)?;
             context.condition = Some(span);
             if node.parent().is_some_and(|p| p.kind() == "match_pattern") {
@@ -142,7 +151,7 @@ impl MetricFacts {
                 kind,
             });
         }
-        if node.kind() == "switch_case" || tested_pattern(node) {
+        if is_case(node) {
             flow.cases.push(checked_span(node, source)?);
         }
         if let Some(operator) = boolean(node) {
@@ -153,6 +162,10 @@ impl MetricFacts {
         }
         Ok(context)
     }
+}
+
+fn is_case(node: Node<'_>) -> bool {
+    node.kind() == "switch_case" || tested_pattern(node) || csharp_case(node)
 }
 
 fn tested_pattern(node: Node<'_>) -> bool {
@@ -181,9 +194,25 @@ fn usable(node: Node<'_>) -> bool {
 }
 
 pub(crate) fn is_callable(node: Node<'_>) -> bool {
+    if matches!(node.kind(), "property_declaration" | "indexer_declaration") {
+        return node
+            .child_by_field_name("value")
+            .is_some_and(|c| c.kind() == "arrow_expression_clause");
+    }
+    if node.kind() == "anonymous_method_expression" {
+        return true;
+    }
     matches!(
         node.kind(),
-        "function_item"
+        "method_declaration"
+            | "constructor_declaration"
+            | "destructor_declaration"
+            | "operator_declaration"
+            | "conversion_operator_declaration"
+            | "accessor_declaration"
+            | "local_function_statement"
+            | "lambda_expression"
+            | "function_item"
             | "closure_expression"
             | "function_declaration"
             | "generator_function_declaration"
@@ -201,6 +230,9 @@ fn callable(node: Node<'_>, source: &str) -> Result<CallableSyntax, SpanError> {
         .unwrap_or(node);
     let mut parameters = Vec::new();
     if let Some(list) = node.child_by_field_name("parameters") {
+        if list.kind() == "implicit_parameter" {
+            parameters.push(ParameterKind::Value);
+        }
         for param in list.named_children(&mut list.walk()) {
             if !param.is_extra() && param.kind() != "attribute_item" {
                 parameters.push(parameter(param));
@@ -231,17 +263,63 @@ fn control(node: Node<'_>) -> Option<ControlKind> {
     use ControlKind::*;
     Some(match node.kind() {
         "if_expression" | "if_statement"
-            if node.parent().is_some_and(|p| p.kind() == "else_clause") =>
+            if node.parent().is_some_and(|p| {
+                p.kind() == "else_clause" || p.child_by_field_name("alternative") == Some(node)
+            }) =>
         {
             ElseIf
         }
         "if_expression" | "if_statement" => If,
         "for_expression" | "while_expression" | "loop_expression" | "for_statement"
-        | "for_in_statement" | "while_statement" | "do_statement" => Loop,
+        | "for_in_statement" | "while_statement" | "do_statement" | "foreach_statement" => Loop,
         "match_expression" => Match,
-        "switch_statement" => Switch,
+        "switch_expression" | "switch_statement" => Switch,
+        "when_clause" | "catch_filter_clause" => Guard,
         "catch_clause" => Catch,
-        "ternary_expression" => Ternary,
+        "conditional_expression" | "ternary_expression" => Ternary,
         _ => return None,
     })
+}
+
+pub(crate) fn csharp_case(node: Node<'_>) -> bool {
+    match node.kind() {
+        "switch_section" => node.child(0).is_some_and(|c| c.kind() == "case"),
+        "switch_expression_arm" => {
+            node.named_child(0).is_some_and(|c| c.kind() != "discard")
+                || node
+                    .named_child(1)
+                    .is_some_and(|c| c.kind() == "when_clause")
+        }
+        _ => false,
+    }
+}
+
+fn top_level(root: Node<'_>, text: &str) -> Result<Option<CallableSyntax>, SpanError> {
+    if root.kind() != "compilation_unit" {
+        return Ok(None);
+    }
+    let mut cursor = root.walk();
+    let mut globals = root
+        .named_children(&mut cursor)
+        .filter(|n| n.kind() == "global_statement");
+    let Some(first) = globals.next() else {
+        return Ok(None);
+    };
+    let mut last = first;
+    for n in globals {
+        if n.has_error() {
+            return Ok(None);
+        }
+        last = n;
+    }
+    if first.has_error() {
+        return Ok(None);
+    }
+    Ok(Some(CallableSyntax {
+        span: ByteSpan::new(text, first.start_byte(), last.end_byte())?,
+        first_row: first.start_position().row,
+        last_row: last.end_position().row,
+        parameters: vec![],
+        flow: Flow::default(),
+    }))
 }

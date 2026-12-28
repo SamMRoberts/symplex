@@ -17,6 +17,14 @@ macro_rules! rule_ids {
 }
 
 rule_ids! {
+    CSharpAsyncVoid => "csharp.async-void",
+    CSharpBrokenNullChain => "csharp.broken-null-chain",
+    CSharpHttpClientLoop => "csharp.http-client-loop",
+    CSharpMissingDisposal => "csharp.missing-disposal",
+    CSharpNullDereference => "csharp.null-dereference",
+    CSharpRethrow => "csharp.rethrow",
+    CSharpReturnDisposed => "csharp.return-disposed",
+    CSharpSharedLock => "csharp.shared-lock",
     Cognitive => "quality.cognitive",
     Cyclomatic => "quality.cyclomatic",
     LogicalOperators => "quality.logical-operators",

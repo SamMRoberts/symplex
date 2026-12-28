@@ -131,19 +131,26 @@ pub struct Report {
 /// assert_eq!(report.findings[0].rule.as_str(), "rust.unwrap");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+///
+/// Include `.csproj` paths as additional inputs to constrain C# resolution.
+/// Their bytes are parsed as project metadata and never as source code.
+/// The engine accesses only supplied inputs, including for relative references.
 pub fn scan<'a>(
     inputs: impl IntoIterator<Item = (LogicalPath, ScanInput<'a>)>,
     policy: &ScanPolicy,
 ) -> Result<Report, DuplicateInput> {
     let inputs = graph::ordered(inputs)?;
-    let mut builder = graph::Builder::new(
-        inputs
-            .iter()
-            .filter_map(|(path, input)| (!matches!(input, ScanInput::Excluded)).then_some(path)),
-    );
+    let mut builder = graph::Builder::new(inputs.iter().filter_map(|(path, input)| {
+        (!matches!(input, ScanInput::Excluded) && !path.as_str().ends_with(".csproj"))
+            .then_some(path)
+    }));
     let mut results = Results::default();
     let mut duplicates = policy.duplication.map(crate::duplication::Index::new);
     for (path, input) in &inputs {
+        if path.as_str().ends_with(".csproj") {
+            results.records.push(builder.csharp.project(path, *input));
+            continue;
+        }
         match process(
             path,
             *input,
@@ -179,7 +186,7 @@ impl Results {
         let nodes = coverage
             .inputs()
             .iter()
-            .filter(|r| r.status != InputStatus::Excluded);
+            .filter(|r| r.status != InputStatus::Excluded && !r.path.as_str().ends_with(".csproj"));
         let graph = builder.finish(Coverage::new(nodes.cloned())?);
         apply_policy(&graph, policy, &mut findings);
         Ok(Report {
@@ -336,7 +343,9 @@ fn analyze_file<'a>(
     let tokens = local.duplicates.take().map(|d| (syntax.tokens.clone(), d));
     let identifiers = std::mem::take(&mut parsed.identifiers);
     let measured = measure_input(parsed, facts, syntax, text)?;
-    if let (Some(index), Some(text), Some((tokens, blocks))) = (index, text, tokens) {
+    if let (Some(index), Some(text), Some((tokens, blocks))) = (index, text, tokens)
+        && !crate::generated(path, text)
+    {
         index.observe(&measured.analysis, text, tokens, blocks);
     }
     rules::evaluate(measured, &local, text, options, &identifiers)

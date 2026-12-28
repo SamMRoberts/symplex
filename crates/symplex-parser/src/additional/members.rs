@@ -8,7 +8,11 @@ impl Facts {
         scope: &Scope,
     ) -> Result<(), SpanError> {
         match node.kind() {
-            "class_declaration" | "abstract_class_declaration" | "class" => {
+            "record_declaration"
+            | "struct_declaration"
+            | "class_declaration"
+            | "abstract_class_declaration"
+            | "class" => {
                 let Some(body) = node.child_by_field_name("body") else {
                     return Ok(());
                 };
@@ -90,7 +94,37 @@ fn visible(node: Node<'_>, text: &str) -> bool {
     })
 }
 
+fn csharp_counts(body: Node<'_>, text: &str) -> (u64, u64) {
+    let mut fields = 0;
+    let mut public = 0;
+    for member in items(body) {
+        let modifiers = |name: &str| {
+            items(member).any(|m| m.kind() == "modifier" && &text[m.byte_range()] == name)
+        };
+        let count = if member.kind() == "field_declaration" {
+            let n = items(member)
+                .filter(|n| n.kind() == "variable_declaration")
+                .flat_map(items)
+                .filter(|v| v.kind() == "variable_declarator")
+                .count() as u64;
+            if !modifiers("static") && !modifiers("const") {
+                fields += n;
+            }
+            n
+        } else {
+            1
+        };
+        if modifiers("public") {
+            public += count
+        }
+    }
+    (fields, public)
+}
+
 fn class_counts(body: Node<'_>, text: &str) -> (u64, u64) {
+    if body.kind() == "declaration_list" {
+        return csharp_counts(body, text);
+    }
     let mut fields = 0;
     let mut public = 0;
     for member in items(body) {

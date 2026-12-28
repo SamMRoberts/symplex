@@ -1,6 +1,8 @@
 //! Resolve once, then address only immutable commit and blob IDs.
 mod command;
-use super::{IGNORED, Input, MAX_DEPTH, MAX_ENTRIES, MAX_TOTAL, Prepared, Settings, supported};
+use super::{
+    IGNORED, Input, MAX_DEPTH, MAX_ENTRIES, MAX_TOTAL, Prepared, Settings, selected_source,
+};
 use std::{collections::BTreeMap, path::Path};
 use symplex_analysis::{LogicalPath, Report};
 
@@ -94,7 +96,7 @@ fn selected(path: &str, settings: &Settings) -> Result<bool, &'static str> {
         }
         end += 1;
     }
-    Ok(supported(path) && settings.included(path))
+    Ok(selected_source(path, settings))
 }
 
 fn load(

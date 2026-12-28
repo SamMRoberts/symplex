@@ -54,6 +54,14 @@ const OPTIONS: &[(&str, &str)] = &[
     quality.catch-all       quality.exception-control-flow
     quality.busy-wait          quality.loop-string-concat
     rust.forced-unwrap
+  C# warnings
+    csharp.rethrow=on          csharp.return-disposed=on
+    csharp.null-dereference=on
+  C# reviews
+    csharp.async-void=on       csharp.shared-lock=on
+    csharp.broken-null-chain=on
+  Optional C# reviews
+    csharp.missing-disposal    csharp.http-client-loop
   Set a rule to off to disable it. Promote a review
   with --severity ID=warning after enabling the rule.
   If settings change, review a fresh --write-baseline
@@ -91,7 +99,7 @@ pub fn show(scan: bool) -> io::Result<()> {
     let mut out = io::stdout().lock();
     writeln!(
         out,
-        "{}  ·  Static analysis for Rust, TypeScript and TSX",
+        "{}  ·  Static analysis for Rust, TypeScript, TSX and C#",
         style.label(Tone::Info, "Symplex")
     )?;
     writeln!(

@@ -104,3 +104,9 @@ Keep useful observations and identify failed inputs. Distinguish intentionally e
 | 3 | Required analysis or comparison could not complete |
 
 Validate inputs first. In CI, incomplete coverage takes precedence over a violation result. In local advisory mode, warn and return usable partial findings with the gate explicitly unevaluated. A blocking mode requires complete coverage. An unavailable, damaged or ambiguous baseline returns 3. Agents must inspect the [coverage record](Reporting.md) before treating a report as complete.
+
+## C# snapshots
+
+The snapshot policy records `csharp: 1` when C# files are selected. This includes generated files, clean scans and complexity-only scans. An unmarked snapshot cannot establish prior coverage of C#. A comparison returns `incompatible_snapshot` with exit 3 and leaves the gate unevaluated and snapshot untouched. This also applies when adding the first C# file.
+
+Review a complete scan and use `symplex scan . --write-baseline review.json` with matching settings, or use `--git REV` to rescan both revisions. Removing the last C# input still allows comparison against a marked snapshot. Otherwise compatible older snapshots continue working without C# inputs. C# callable identity includes signature evidence so moving overloaded methods preserves their scores for comparison. Signature edits can change identity.

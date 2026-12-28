@@ -87,3 +87,15 @@ Use an isolated test repository to exercise a real bump, manual tag and interrup
 Keep fixtures near the owning crate under `tests/fixtures` when first needed. Prefer a minimal input and explicit expected facts. Include source coordinates and an explanation for surprising results. Never regenerate expected scores using the implementation under test.
 
 Use temporary paths for writes and clean them up even on failure. Avoid network access, ambient repository history, real user configuration, and clock-dependent assertions. Compare logical paths and sort results before serialization. For grammar upgrades, rerun the full language fixture set and investigate changed captures.
+
+## C# regression coverage
+
+Run the grammar, [analysis](../crates/symplex-analysis/tests/csharp.rs) and [CLI baseline](../crates/symplex-cli/tests/baselines.rs) cases before the workspace checks.
+
+```sh
+cargo test --locked -p symplex-parser --test csharp
+cargo test --locked -p symplex-analysis --test csharp
+cargo test --locked -p symplex-cli --test baselines csharp
+```
+
+Check a mixed tree without .NET on PATH. Confirm generated declarations resolve dependencies without producing findings. Compare Git revisions with identical source and a changed project reference. Keep the historical snapshot fixture byte-identical. Check that ambiguous references, damaged syntax and invalid metadata are distinguished.

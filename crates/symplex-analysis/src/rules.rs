@@ -1,5 +1,6 @@
 mod aggregate;
 mod conditional_state;
+mod csharp;
 mod explicit_any;
 mod flow;
 mod patterns;
@@ -52,6 +53,14 @@ impl Default for ClassLimits {
 /// Standard scans check syntax, length, nesting and logical operators.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RuleOptions {
+    pub csharp_async_void: bool,
+    pub csharp_broken_null_chain: bool,
+    pub csharp_http_client_loop: bool,
+    pub csharp_missing_disposal: bool,
+    pub csharp_null_dereference: bool,
+    pub csharp_rethrow: bool,
+    pub csharp_return_disposed: bool,
+    pub csharp_shared_lock: bool,
     pub self_assignment: bool,
     pub returns: Option<u64>,
     pub cases: Option<u64>,
@@ -99,6 +108,14 @@ impl Default for RuleOptions {
                 logical_operators: Some(3),
                 ..Limits::default()
             },
+            csharp_async_void: true,
+            csharp_broken_null_chain: true,
+            csharp_http_client_loop: false,
+            csharp_missing_disposal: false,
+            csharp_null_dereference: true,
+            csharp_rethrow: true,
+            csharp_return_disposed: true,
+            csharp_shared_lock: true,
             self_assignment: true,
             returns: None,
             cases: None,
@@ -218,6 +235,13 @@ pub(crate) fn evaluate(
         findings: Vec::new(),
         diagnostics: Vec::new(),
     };
+    if text.is_some_and(|s| crate::generated(&measured.analysis.coverage.path, s)) {
+        return Ok(CheckedAnalysis {
+            measured,
+            findings: vec![],
+            rule_diagnostics: vec![],
+        });
+    }
     for callable in &measured.metrics.callables {
         reports.thresholds(&measured.analysis.coverage.path, callable, options.limits);
     }

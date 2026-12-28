@@ -3,6 +3,14 @@ use symplex_analysis::*;
 const EXPECTED_IDS: &[&str] = &[
     "architecture.cycle",
     "architecture.forbidden-import",
+    "csharp.async-void",
+    "csharp.broken-null-chain",
+    "csharp.http-client-loop",
+    "csharp.missing-disposal",
+    "csharp.null-dereference",
+    "csharp.rethrow",
+    "csharp.return-disposed",
+    "csharp.shared-lock",
     "quality.blocking-async",
     "quality.boolean-flag",
     "quality.busy-wait",
@@ -47,6 +55,8 @@ const EXPECTED_IDS: &[&str] = &[
     "typescript.explicit-any",
 ];
 const OPTIONAL_TOGGLES: &[&str] = &[
+    "csharp.http-client-loop",
+    "csharp.missing-disposal",
     "quality.boolean-flag",
     "quality.unnecessary-else",
     "quality.nested-ternary",

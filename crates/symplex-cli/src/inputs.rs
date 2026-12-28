@@ -167,9 +167,7 @@ impl Walk<'_> {
                 }
                 Err(_) => Input::Unreadable,
             },
-            Ok(Kind::File) if supported(name) && self.settings.included(path) => {
-                self.source(dir, name)
-            }
+            Ok(Kind::File) if selected_source(path, self.settings) => self.source(dir, name),
             Ok(_) => Input::Excluded,
             Err(_) => Input::Unreadable,
         };
@@ -188,10 +186,27 @@ impl Walk<'_> {
     }
 }
 
+fn selected_source(path: &str, settings: &Settings) -> bool {
+    if path.ends_with(".csproj") || path.ends_with(".cs") {
+        if path.split('/').any(|part| matches!(part, "bin" | "obj")) {
+            return false;
+        }
+        if path.ends_with(".csproj") {
+            return true;
+        }
+    }
+    supported(path) && settings.included(path)
+}
+fn has_csharp(inputs: &BTreeMap<LogicalPath, Input>) -> bool {
+    inputs
+        .iter()
+        .any(|(path, input)| path.as_str().ends_with(".cs") && !matches!(input, Input::Excluded))
+}
+
 fn supported(name: &str) -> bool {
     matches!(
         Path::new(name).extension().and_then(|s| s.to_str()),
-        Some("rs" | "ts" | "tsx")
+        Some("rs" | "ts" | "tsx" | "cs")
     )
 }
 
@@ -208,14 +223,18 @@ pub(crate) fn analyze(
     settings: &Settings,
 ) -> Result<symplex_analysis::Report, symplex_analysis::DuplicateInput> {
     use symplex_analysis::{ScanInput, scan};
-    let sources = inputs.iter().map(|(path, input)| {
-        let input = match input {
-            Input::Source(bytes) => ScanInput::Source(bytes),
-            Input::Excluded => ScanInput::Excluded,
-            Input::TooLarge => ScanInput::TooLarge,
-            Input::Unreadable => ScanInput::Unreadable,
-        };
-        (path.clone(), input)
-    });
+    let projects = has_csharp(inputs);
+    let sources = inputs
+        .iter()
+        .filter(|(path, _)| projects || !path.as_str().ends_with(".csproj"))
+        .map(|(path, input)| {
+            let input = match input {
+                Input::Source(bytes) => ScanInput::Source(bytes),
+                Input::Excluded => ScanInput::Excluded,
+                Input::TooLarge => ScanInput::TooLarge,
+                Input::Unreadable => ScanInput::Unreadable,
+            };
+            (path.clone(), input)
+        });
     scan(sources, &settings.policy)
 }

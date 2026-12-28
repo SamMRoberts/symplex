@@ -34,11 +34,12 @@ use symplex_core::{
 use tree_sitter::{Node, Parser, Query, QueryCursor, StreamingIterator};
 
 /// Grammar selected for an explicit input.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Language {
     Rust,
     TypeScript,
     Tsx,
+    CSharp,
 }
 
 impl Language {
@@ -51,6 +52,7 @@ impl Language {
             .extension()
             .and_then(|s| s.to_str())
         {
+            Some("cs") => Ok(Self::CSharp),
             Some("rs") => Ok(Self::Rust),
             Some("ts") => Ok(Self::TypeScript),
             Some("tsx") => Ok(Self::Tsx),
@@ -60,6 +62,7 @@ impl Language {
 
     fn grammar(self) -> tree_sitter::Language {
         match self {
+            Self::CSharp => tree_sitter_c_sharp::LANGUAGE.into(),
             Self::Rust => tree_sitter_rust::LANGUAGE.into(),
             Self::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
             Self::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
@@ -102,7 +105,7 @@ impl fmt::Display for ParseError {
                 )
             }
             Self::UnsupportedExtension(path) => {
-                write!(f, "{:?}: expected .rs, .ts or .tsx", path.as_str())
+                write!(f, "{:?}: expected .rs, .ts, .tsx or .cs", path.as_str())
             }
             Self::Grammar(path, lang) => {
                 write!(f, "{:?}: cannot load {lang:?} grammar", path.as_str())
@@ -122,7 +125,7 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// Select a grammar by exact extension (`.rs`, `.ts` or `.tsx`) and parse once.
+/// Select a grammar by exact extension (`.rs`, `.ts`, `.tsx` or `.cs`) and parse once.
 /// Invalid UTF-8 yields [`InputStatus::Failed`] without spans. Recovered syntax
 /// yields [`InputStatus::Incomplete`] with diagnostics and available identifiers.
 ///

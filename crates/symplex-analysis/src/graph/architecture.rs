@@ -67,6 +67,7 @@ impl DependencyGraph {
         for rule in GRAPH {
             (rule.check)(self, policy, &mut |edge| findings.push(finding(rule, edge)));
         }
+        findings.retain(|f| !self.generated.contains(&f.primary.path));
         findings.sort_unstable_by(|a, b| key(a).cmp(&key(b)));
         findings
     }

@@ -1034,3 +1034,241 @@ fn new_limits_support_on_and_explicit_promotion() {
     document(run(dir, &[&args[..], &READ].concat()), 0);
     document(run(dir, &READ), 3);
 }
+
+#[test]
+fn csharp_snapshot_scope_and_generated_files() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    fs::write(root.join("lib.rs"), "fn a(){}").unwrap();
+    document(run(root, &WRITE), 0);
+    let file = root.join("review.json");
+    let original = fs::read(&file).unwrap();
+    fs::write(root.join("Demo.cs"), "class C {}").unwrap();
+    assert_eq!(
+        document(run(root, &READ), 3)["comparison_error"],
+        "incompatible_snapshot"
+    );
+    assert_eq!(original, fs::read(&file).unwrap());
+    document(run(root, &WRITE), 0);
+    document(run(root, &READ), 0);
+    fs::remove_file(root.join("Demo.cs")).unwrap();
+    document(run(root, &READ), 0);
+    fs::create_dir(root.join("obj")).unwrap();
+    fs::write(root.join("obj/A.cs"), "bad {").unwrap();
+    fs::create_dir_all(root.join("src/bin")).unwrap();
+    fs::write(root.join("src/bin/run.rs"), "fn main(){}").unwrap();
+    fs::write(root.join("C.g.cs"), "class C { void F(){if(true){}} }").unwrap();
+    let r = document(
+        run(
+            root,
+            &["--complexity-only", "--rule", "quality.cyclomatic=0"],
+        ),
+        0,
+    );
+    assert_eq!(r["findings"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn csharp_git_uses_each_revisions_project_files() {
+    let root = repository();
+    let dir = root.path();
+    let sdk = r#"<Project Sdk="Microsoft.NET.Sdk"/>"#;
+    for name in ["App", "Live", "Mock"] {
+        fs::create_dir(dir.join(name)).unwrap();
+        fs::write(dir.join(format!("{name}/P.csproj")), sdk).unwrap();
+    }
+    for name in ["Live", "Mock"] {
+        fs::write(
+            dir.join(format!("{name}/Customer.cs")),
+            "namespace N { public class Customer {} }",
+        )
+        .unwrap();
+    }
+    fs::write(
+        dir.join("App/View.cs"),
+        "class View { N.Customer customer; }",
+    )
+    .unwrap();
+    let config = |project: &str| {
+        format!(
+            r#"<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><ProjectReference Include="../{project}/P.csproj"/></ItemGroup></Project>"#
+        )
+    };
+    let file = dir.join("App/P.csproj");
+    fs::write(&file, config("Mock")).unwrap();
+    let before = commit(dir);
+    fs::write(&file, config("Live")).unwrap();
+    let args = [
+        "--git",
+        "HEAD",
+        "--mode",
+        "regression",
+        "--include",
+        "**/*.cs",
+        "--forbid",
+        "App=Live",
+    ];
+    let doc = document(run(dir, &args), 1);
+    assert_eq!(doc["blocking"], json!([0]));
+    assert_eq!(doc["findings"][0]["rule"], "architecture.forbidden-import");
+    assert_eq!(doc["changes"]["added"], json!([0]));
+    assert_eq!(git(dir, &["rev-parse", "HEAD"]), before);
+    assert_eq!(fs::read_to_string(file).unwrap(), config("Live"));
+}
+
+#[test]
+fn csharp_policy_and_snapshot_isolation() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(
+        dir.join("C.cs"),
+        "class C { void F(){ try { G(); } catch (Exception e){throw e;} lock(this){} } }",
+    )
+    .unwrap();
+    let strict = document(run(dir, &["--mode", "strict"]), 1);
+    assert_eq!(strict["blocking"], json!([0]));
+    assert_eq!(strict["files"][0]["language"], "csharp");
+    assert_eq!(strict["findings"][0]["rule"], "csharp.rethrow");
+    assert_eq!(strict["findings"][1]["rule"], "csharp.shared-lock");
+    document(
+        run(dir, &["--mode", "strict", "--rule", "csharp.rethrow=off"]),
+        0,
+    );
+    document(
+        run(
+            dir,
+            &[
+                "--mode",
+                "strict",
+                "--rule",
+                "csharp.rethrow=off",
+                "--severity",
+                "csharp.shared-lock=warning",
+            ],
+        ),
+        1,
+    );
+    let focused = document(run(dir, &["--complexity-only", "--mode", "strict"]), 0);
+    assert_eq!(focused["findings"], json!([]));
+    document(run(dir, &WRITE), 0);
+    let stale = document(
+        run(
+            dir,
+            &["--baseline", "review.json", "--rule", "csharp.rethrow=off"],
+        ),
+        3,
+    );
+    assert_eq!(stale["comparison_error"], "incompatible_snapshot");
+}
+
+#[test]
+fn csharp_overloads_survive_moves_and_ratcheting() {
+    let temp = repository();
+    let dir = temp.path();
+    let file = dir.join("M.cs");
+    fs::write(
+        &file,
+        "class C { void F(int x){if(x>0) G();} void F(string s){if(s!=null) H();} }",
+    )
+    .unwrap();
+    commit(dir);
+    fs::write(
+        &file,
+        "class C {\nvoid F(string s){if(s!=null) H();}\nvoid F(int x){if(x>0) G();} }",
+    )
+    .unwrap();
+    let args = [
+        "--mode",
+        "ratcheting",
+        "--git",
+        "HEAD",
+        "--complexity-only",
+        "--rule",
+        "quality.cyclomatic=1",
+    ];
+    let r = document(run(dir, &args), 0);
+    assert_eq!(r["changes"]["added"], json!([]));
+    assert_eq!(r["changes"]["removed"], json!([]));
+    fs::write(
+        &file,
+        "class C {\nvoid F(string s){if(s!=null) H();}\nvoid F(int x){if(x>0 && Ready()) G();} }",
+    )
+    .unwrap();
+    let r = document(run(dir, &args), 1);
+    assert_eq!(r["changes"]["worsened"], json!([1]));
+    assert_eq!(r["blocking"], json!([1]));
+}
+
+#[test]
+fn csharp_mixed_output_and_redaction() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(
+        dir.join("Form.cs"),
+        "partial class Form { void M(){string password=\"FixtureMarker7390\"; Start();} }",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("Form.Designer.cs"),
+        "partial class Form {void Start(){lock(this){}}}",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("F.csproj"),
+        r#"<Project Sdk="Microsoft.NET.Sdk"/>"#,
+    )
+    .unwrap();
+    fs::write(dir.join("lib.rs"), "pub fn ok(){}").unwrap();
+    fs::write(dir.join("ui.tsx"), "export const node = <header/>;").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_symplex"))
+        .current_dir(dir)
+        .env_clear()
+        .env("PATH", "")
+        .args(["scan", ".", "--local"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("quality.hardcoded-credentials"));
+    assert!(!text.contains("FixtureMarker7390") && !text.contains("csharp.shared-lock"));
+    let doc = document(run(dir, &WRITE), 0);
+    assert!(!doc.to_string().contains("FixtureMarker7390"));
+    assert!(
+        !fs::read_to_string(dir.join("review.json"))
+            .unwrap()
+            .contains("FixtureMarker7390")
+    );
+    assert_eq!(doc["files"].as_array().unwrap().len(), 4);
+    assert_eq!(doc["summary"]["edges"], 1);
+    fs::write(dir.join("F.csproj"), "<Project>").unwrap();
+    let partial = document(run(dir, &["--mode", "strict"]), 3);
+    assert_eq!(partial["gate"], "unevaluated");
+    document(
+        run(dir, &["--mode", "strict", "--exclude", "**/*.csproj"]),
+        0,
+    );
+}
+
+#[test]
+fn csharp_complexity_only_thresholds_and_migration() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let baseline = ["--complexity-only", "--write-baseline", "review.json"];
+    document(run(dir, &baseline), 0);
+    let file = dir.join("Threshold.cs");
+    let body = |n| {
+        format!(
+            "class C {{void M(bool a){{ {} }} }}",
+            "if(a) Work();".repeat(n)
+        )
+    };
+    fs::write(&file, body(9)).unwrap();
+    let read = ["--complexity-only", "--baseline", "review.json"];
+    document(run(dir, &read), 3);
+    document(run(dir, &baseline), 0);
+    for (n, expected) in [(9, 0), (10, 1), (15, 1), (16, 2)] {
+        fs::write(&file, body(n)).unwrap();
+        let d = document(run(dir, &["--complexity-only", "--local"]), 0);
+        assert_eq!(d["findings"].as_array().unwrap().len(), expected);
+    }
+}

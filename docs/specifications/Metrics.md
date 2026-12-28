@@ -26,6 +26,8 @@ For `if a && b { if c { work() } }` inside a Rust function, cyclomatic complexit
 - A match or switch contributes one control structure for nesting and cognitive scoring. Cyclomatic scoring counts cases individually. A bare Rust wildcard contributes no pattern test. Other written patterns count once per arm, without type inference. A guard adds its own conditional test nested in the match. TypeScript default clauses add no test.
 - Each `&&` or `||` in a binary expression or Rust let chain contributes one cyclomatic decision. Only explicit predicates on branches, loops, ternaries and guards contribute to the logical maximum and cognitive Boolean runs. Group operators by their nearest condition in source order, ignoring parentheses. In `a && (b && c || d) && e` there are four operators and three runs. In `<div>{ok && <Card/>}</div>` the expression adds one decision, zero runs and zero control depth. Neither closure delimiters nor Rust double borrows are Boolean operators.
 
+C# counts methods and constructors with bodies, operators, explicit accessors, expression bodies, local functions, lambdas and anonymous delegates. Top-level statements form one entry point. Switch statements and expressions add one cognitive control. Count non-default cases and non-discard arms separately for cyclomatic complexity. Guards and catch filters add a test. Null propagation and coalescing add no branch. The [C# fixtures](../../crates/symplex-analysis/tests/csharp.rs) include the same hand-scored nested condition as the Rust and TypeScript examples.
+
 ## Maintainability
 
 Each callable uses its own decisions, tokens and code lines, excluding nested callable spans. Parent physical length still includes nested code. A line shared by two callables can contribute code to both. File counts classify each physical line and token once across the entire input. File cyclomatic complexity is the sum of the callable scores, with a minimum baseline of one, plus decisions outside callables.
@@ -37,6 +39,7 @@ Classify grammar tokens by exact spelling after trimming surrounding whitespace.
 | Dialect | Operands | Operators and example counts `(n1, n2, N1, N2)` |
 | --- | --- | --- |
 | All | Identifiers, property and type names, numbers, Booleans and quoted strings | Remaining keywords and symbols except the separators below. `a = b + a; b = a;` gives `(2, 2, 3, 5)`. |
+| C# | Predefined types, names, ordinary, raw and verbatim literals | `a = 1; b = 2;` gives `(1, 4, 2, 4)`. Semicolons are separators. |
 | Rust | Primitive types, fields, metavariables, `self`, `super`, `crate`, character and raw string literals | Includes `fn`, `let`, `::`, `->` and `?`. `fn f() { let x = x + 1; x?; }` gives `(5, 3, 5, 5)`. Macro tokens are lexical only. |
 | TypeScript | Predefined types, `this`, `super`, `null`, `undefined`, regex literals and individual template text or escape fragments | Includes `=>`, `?.`, `??` and the template substitution opener. `foo?.x ?? "//text";` gives `(2, 3, 2, 3)`. |
 | TSX | TypeScript operands plus tag and attribute names, nonblank JSX text and character references | TypeScript operators plus tag delimiters such as `<`, `</`, `>` and `/>`. `const view = <Card id={1}>Hello</Card>;` gives `(5, 5, 7, 6)`. |
@@ -59,7 +62,7 @@ For the two assignments above on separate code lines with no callables, `V = 16`
 
 ### Resolution
 
-Use the case-sensitive logical path table alone. A confirmed edge points from importer to dependency. Order pairs by those two paths. Keep all distinct source sites in byte order, counting a shared specifier once per statement. Each site identifies the Rust module name, Rust use argument or quoted TypeScript source. See the [resolution fixtures](../../crates/symplex-analysis/tests/graph.rs).
+Use the supplied case-sensitive logical paths and, for C#, any supplied project metadata. A confirmed edge points from importer to dependency. Order pairs by those two paths. Keep all distinct source sites in byte order, counting a shared specifier once per statement. Each site identifies the Rust module name, Rust use argument or quoted TypeScript source. See the [resolution fixtures](../../crates/symplex-analysis/tests/graph.rs).
 
 - **TypeScript and TSX.** Use static import and re-export sources, including type-only imports. Normalize relative `.` and `..` segments within the supplied root. Match explicit `.ts` and `.tsx` paths exactly. For `./x`, try `x.ts`, `x.tsx`, `x/index.ts` and `x/index.tsx` together. Directory-only paths try the two index files. Multiple hits are ambiguous. Bare packages including `@scope/pkg` are external. Alias forms such as `@/`, `~/` and `#`, absolute paths, root escapes, escapes in strings and query suffixes are unsupported.
 - **Rust modules.** For a file-level `mod x;`, try `x.rs` and `x/mod.rs`. Start beside `lib.rs`, `main.rs` and `mod.rs`, or under the importing file's stem for another Rust file. Inline modules create no file edge. Inline names and explicit path overrides rule out the corresponding conventional file targets, including for imports in other files. Nested file declarations and path overrides remain unsupported.
@@ -74,3 +77,11 @@ Use the case-sensitive logical path table alone. A confirmed edge points from im
 `metrics().cycles` lists sorted strongly connected groups of two or more files and singleton self-loops, including loops within larger groups. Members are sorted by path. Collapse each group before measuring the longest outgoing path in edges to a leaf. All members share its depth. Leaves and isolated files have depth zero.
 
 For `A → B`, `B → A`, `B → C`, file B has fan-in 1, fan-out 2, and coupling 2. The cycle contains A and B. Its collapsed depth is 1 and C has depth 0. Only compare like graph versions and equivalent input coverage. See the [decision record](../decisions/009-Dependency-Graph.md).
+
+### C# projects
+
+Use `scan` with `.csproj` and `.cs` paths for project context. `dependency_graph` takes source alone. A project file contributes to input coverage and has no source node. Match explicit type positions by namespace, containing type, name and generic arity. Resolve qualified names, namespace imports, aliases and project-scoped global imports. A direct call can link to a unique member in another part of a partial type. Never infer an edge solely from a namespace or project import.
+
+SDK projects own source beneath their directory by default. Honor literal `Compile Include`, `Compile Remove`, disabled default compile items and unconditional direct `ProjectReference` paths within the supplied root. A reference with `ReferenceOutputAssembly=false` grants no visibility. Either path separator works. Do not infer transitive references, evaluate conditions or expand MSBuild properties, globs or imports. Unsupported settings, missing project references and overlapping membership can leave links unresolved. Standalone files can link to uniquely identified standalone declarations.
+
+The resolver uses structural evidence. It does not infer arbitrary call targets, load assemblies or resolve packages. Fully qualified external `System` references may be classified as external. Other missing types can remain unresolved. Cycles and forbidden pairs use confirmed file edges.

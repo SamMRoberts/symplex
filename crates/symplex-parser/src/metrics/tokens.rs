@@ -44,6 +44,9 @@ pub(super) fn token(node: Node<'_>, source: &str) -> Result<Option<Token>, SpanE
         | "primitive_type"
         | "predefined_type" => Name,
         "integer_literal"
+        | "real_literal"
+        | "null_literal"
+        | "verbatim_string_literal"
         | "float_literal"
         | "boolean_literal"
         | "char_literal"

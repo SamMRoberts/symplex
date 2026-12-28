@@ -1,6 +1,8 @@
 //! Local structure collected during the ordinary symbol walk. All names and
 //! literals remain spans in the input revision.
 mod branches;
+mod csharp;
+pub use csharp::CSharpFacts;
 mod members;
 mod values;
 use crate::{Site, checked_span as span, metrics::is_callable, symbols::bound_callable};
@@ -10,6 +12,7 @@ pub use values::{Binding, Invocation, LiteralValue, Write};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Facts {
+    pub csharp: CSharpFacts,
     pub functions: Vec<Function>,
     pub cases: Vec<(Site, u64)>,
     pub fields: Vec<(Site, u64)>,
@@ -82,6 +85,14 @@ fn bare(mut node: Node<'_>) -> Node<'_> {
 }
 
 impl Facts {
+    pub(crate) fn observe_csharp(
+        &mut self,
+        node: Node<'_>,
+        text: &str,
+        scope: &Scope,
+    ) -> Result<(), SpanError> {
+        self.csharp.observe(node, text, scope)
+    }
     pub(crate) fn observe(
         &mut self,
         node: Node<'_>,
@@ -100,7 +111,9 @@ impl Facts {
                 .unwrap_or(node);
             let owner = span(decl, text)?;
             let asynchronous = token(node, "async")
-                || items(node).any(|c| c.kind() == "function_modifiers" && token(c, "async"));
+                || items(node).any(|c| {
+                    matches!(c.kind(), "function_modifiers" | "modifier") && token(c, "async")
+                });
             *scope = Scope {
                 function: Some(self.functions.len()),
                 owner: Some(owner),
@@ -126,7 +139,7 @@ impl Facts {
     fn control(&mut self, node: Node<'_>, text: &str, scope: &mut Scope) -> Result<(), SpanError> {
         match node.kind() {
             "if_statement" | "if_expression" => self.conditional(node, text, scope)?,
-            "ternary_expression" => {
+            "conditional_expression" | "ternary_expression" => {
                 self.ternary(node, text, scope)?;
                 if scope.ternary {
                     self.ternaries.push(site(node, text, scope)?);
@@ -134,16 +147,25 @@ impl Facts {
                 scope.ternary = true;
                 self.condition(node, text, scope)?;
             }
+            "switch_expression" => {
+                let count = items(node)
+                    .filter(|n| crate::metrics::csharp_case(*n))
+                    .count();
+                self.cases.push((site(node, text, scope)?, count as u64));
+            }
             "match_expression" | "switch_statement" => {
                 if let Some(body) = node.child_by_field_name("body") {
                     let count = items(body)
-                        .filter(|c| matches!(c.kind(), "switch_case" | "match_arm"))
+                        .filter(|c| {
+                            matches!(c.kind(), "switch_case" | "match_arm")
+                                || crate::metrics::csharp_case(*c)
+                        })
                         .count();
                     self.cases.push((site(node, text, scope)?, count as u64));
                 }
             }
             "while_statement" | "while_expression" | "do_statement" | "for_statement"
-            | "for_in_statement" | "for_expression" | "loop_expression" => {
+            | "foreach_statement" | "for_in_statement" | "for_expression" | "loop_expression" => {
                 self.condition(node, text, scope)?;
                 scope.loops += 1;
                 scope.loop_span = Some(span(node, text)?);

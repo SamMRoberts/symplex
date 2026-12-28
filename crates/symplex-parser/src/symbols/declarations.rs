@@ -4,6 +4,7 @@ use tree_sitter::Node;
 
 pub(super) fn kind(node: Node<'_>, language: Language) -> Option<DeclarationKind> {
     match language {
+        Language::CSharp => csharp_kind(node),
         Language::Rust => rust_kind(node),
         Language::TypeScript | Language::Tsx => typescript_kind(node),
     }
@@ -12,7 +13,10 @@ pub(super) fn kind(node: Node<'_>, language: Language) -> Option<DeclarationKind
 // A damaged member need not invalidate the enclosing type or module header.
 pub(super) fn reliable_header(node: Node<'_>, kind: DeclarationKind) -> bool {
     use DeclarationKind::*;
-    if !matches!(kind, Module | Implementation | Class | Interface | Trait) {
+    if !matches!(
+        kind,
+        Module | Struct | Implementation | Class | Interface | Trait
+    ) {
         return false;
     }
     let Some(body) = node.child_by_field_name("body") else {
@@ -35,7 +39,14 @@ pub(super) fn declaration(
     } else {
         "name"
     };
-    let Some(name) = node.child_by_field_name(field) else {
+    let Some(name) = node
+        .child_by_field_name(field)
+        .or_else(|| match node.kind() {
+            "operator_declaration" => node.child_by_field_name("operator"),
+            "conversion_operator_declaration" => node.child_by_field_name("type"),
+            _ => None,
+        })
+    else {
         return Ok(None);
     };
     let span = checked_span(node, source)?;
@@ -48,7 +59,14 @@ pub(super) fn declaration(
         .trim_end();
     let visibility = node
         .named_children(&mut node.walk())
-        .find(|n| matches!(n.kind(), "visibility_modifier" | "accessibility_modifier"))
+        .find(|n| {
+            matches!(n.kind(), "visibility_modifier" | "accessibility_modifier")
+                || (n.kind() == "modifier"
+                    && matches!(
+                        &source[n.byte_range()],
+                        "public" | "private" | "protected" | "internal"
+                    ))
+        })
         .map(|n| checked_span(n, source))
         .transpose()?;
     Ok(Some(Declaration {
@@ -136,4 +154,28 @@ fn direct_export(node: Node<'_>) -> Option<Node<'_>> {
         parent = parent.parent()?;
     }
     (parent.kind() == "export_statement").then_some(parent)
+}
+
+fn csharp_kind(node: Node<'_>) -> Option<DeclarationKind> {
+    use DeclarationKind::*;
+    Some(match node.kind() {
+        "namespace_declaration" | "file_scoped_namespace_declaration" => Module,
+        "class_declaration" | "record_declaration" => Class,
+        "struct_declaration" => Struct,
+        "enum_declaration" => Enum,
+        "interface_declaration" => Interface,
+        "delegate_declaration" => TypeAlias,
+        "method_declaration"
+        | "constructor_declaration"
+        | "destructor_declaration"
+        | "operator_declaration"
+        | "conversion_operator_declaration"
+        | "accessor_declaration" => Method,
+        "local_function_statement" => Function,
+        "property_declaration"
+        | "event_declaration"
+        | "variable_declarator"
+        | "enum_member_declaration" => Variable,
+        _ => return None,
+    })
 }
