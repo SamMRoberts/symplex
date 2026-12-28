@@ -7,7 +7,7 @@ fn path(name: &str) -> LogicalPath {
 #[test]
 fn mixed_report_is_order_independent_and_scan_scoped() {
     let files = [
-        (path("z.rs"), ScanInput::Source(b"fn f() { todo!() }")),
+        (path("z.rs"), ScanInput::Source(b"pub fn f() { todo!() }")),
         (
             path("view.tsx"),
             ScanInput::Source(

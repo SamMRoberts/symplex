@@ -153,6 +153,8 @@ fn retain_complexity(policy: &mut ScanPolicy) {
         match rule.setting_mut(policy) {
             RuleSettingMut::Toggle(on) => *on = false,
             RuleSettingMut::Maximum(max) => *max = None,
+            RuleSettingMut::Minimum(min, _) => *min = None,
+            RuleSettingMut::Class(pair) => *pair = None,
             RuleSettingMut::Forbidden(pairs) => pairs.clear(),
         }
     }
@@ -227,9 +229,37 @@ fn set_rule(setting: RuleSettingMut<'_>, name: &str, value: &str) -> Result<(), 
                     })?),
                 }
         }
+        RuleSettingMut::Minimum(min, default) => {
+            *min = optional(value, default, |n| {
+                n.parse()
+                    .map_err(|_| format!("{name} expects a positive minimum, on or off"))
+            })?;
+        }
+        RuleSettingMut::Class(pair) => {
+            *pair = optional(value, symplex_analysis::ClassLimits::default(), |v| {
+                let invalid = || format!("{name} expects METHODS,COMPLEXITY, on or off");
+                let (methods, complexity) = v.split_once(',').ok_or_else(invalid)?;
+                Ok(symplex_analysis::ClassLimits {
+                    methods: methods.parse().map_err(|_| invalid())?,
+                    complexity: complexity.parse().map_err(|_| invalid())?,
+                })
+            })?;
+        }
         RuleSettingMut::Forbidden(_) => return Err(format!("{name} uses forbid pairs")),
     }
     Ok(())
+}
+
+fn optional<T>(
+    value: &str,
+    default: T,
+    parse: impl FnOnce(&str) -> Result<T, String>,
+) -> Result<Option<T>, String> {
+    match value {
+        "off" => Ok(None),
+        "on" => Ok(Some(default)),
+        _ => parse(value).map(Some),
+    }
 }
 
 type Layer = BTreeMap<String, Vec<String>>;

@@ -7,21 +7,7 @@ pub(crate) fn local(analysis: &Analysis, source: &str, findings: Vec<Finding>) -
     if findings.is_empty() {
         return Vec::new();
     }
-    let mut scopes = BTreeMap::<ByteSpan, [u8; 32]>::new();
-    for d in &analysis.declarations {
-        let mut hash = Sha256::new();
-        if let Some(parent) = d.scope.and_then(|s| scopes.get(&s)) {
-            hash.update(parent);
-        }
-        // Distinguish different trait implementations of the same type.
-        let name = if d.kind == DeclarationKind::Implementation {
-            d.signature.unwrap_or(d.name)
-        } else {
-            d.name
-        };
-        hash.update(&source[name.start()..name.end()]);
-        scopes.insert(d.span, hash.finalize().into());
-    }
+    let scopes = scopes(analysis, source);
     let mut enclosing = bindings::enclosing(&analysis.declarations);
     findings
         .into_iter()
@@ -53,7 +39,11 @@ pub(crate) fn local(analysis: &Analysis, source: &str, findings: Vec<Finding>) -
 fn evidence<'a>(source: &'a str, f: &Finding) -> &'a str {
     let range = match f.evidence {
         // A changed score or body must not change the measured symbol's identity.
-        Evidence::Measured { .. } => return "",
+        Evidence::Class { .. } | Evidence::Measured { .. } | Evidence::EmptyHandler => return "",
+        Evidence::Repeated { .. }
+        | Evidence::MutableBinding
+        | Evidence::Unreferenced
+        | Evidence::Unreachable { .. } => f.primary.span,
         Evidence::Placeholder { name } => name,
         Evidence::Method { receiver } => receiver,
         Evidence::Hook { .. } => f.primary.span,
@@ -75,4 +65,23 @@ fn identifier(prefix: &str) -> &str {
 
 pub(crate) fn edge(target: &str) -> [u8; 32] {
     Sha256::digest(target).into()
+}
+
+pub(crate) fn scopes(analysis: &Analysis, source: &str) -> BTreeMap<ByteSpan, [u8; 32]> {
+    let mut scopes = BTreeMap::<ByteSpan, [u8; 32]>::new();
+    for d in &analysis.declarations {
+        let mut hash = Sha256::new();
+        if let Some(parent) = d.scope.and_then(|s| scopes.get(&s)) {
+            hash.update(parent);
+        }
+        // Distinguish different trait implementations of the same type.
+        let name = if d.kind == DeclarationKind::Implementation {
+            d.signature.unwrap_or(d.name)
+        } else {
+            d.name
+        };
+        hash.update(&source[name.start()..name.end()]);
+        scopes.insert(d.span, hash.finalize().into());
+    }
+    scopes
 }

@@ -176,6 +176,12 @@ fn every_registered_setting_round_trips_through_cli_and_json() {
             RuleSetting::Toggle(true) => ("--rule", format!("{name}=off"), json!(false)),
             RuleSetting::Toggle(false) => ("--rule", format!("{name}=on"), json!(true)),
             RuleSetting::Maximum(_) => ("--rule", format!("{name}=23"), json!(23)),
+            RuleSetting::Minimum(_) => ("--rule", format!("{name}=7"), json!({"minimum":7})),
+            RuleSetting::Class(_) => (
+                "--rule",
+                format!("{name}=2,9"),
+                json!({"methods":2,"complexity":9}),
+            ),
             RuleSetting::Forbidden(_) => {
                 ("--forbid", "ui=db".into(), json!([{"from":"ui","to":"db"}]))
             }

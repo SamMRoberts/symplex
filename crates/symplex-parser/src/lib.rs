@@ -12,6 +12,8 @@
 //! ```
 
 mod local;
+mod patterns;
+pub use patterns::{Block, DuplicateFacts, Literal, Sequence, Site, Statement};
 mod metrics;
 mod symbols;
 
@@ -171,8 +173,24 @@ pub fn extract_for_checks(
     path: LogicalPath,
     source: &[u8],
 ) -> Result<(ParsedInput, SyntaxFacts, MetricFacts, LocalFacts), ParseError> {
-    let mut local = LocalFacts::default();
+    extract_selected(path, source, false, true)
+}
+
+/// Collect local facts and optionally the additional block and binding roles
+/// needed to compare statement runs across a repository.
+pub fn extract_selected(
+    path: LogicalPath,
+    source: &[u8],
+    duplication: bool,
+    literals: bool,
+) -> Result<(ParsedInput, SyntaxFacts, MetricFacts, LocalFacts), ParseError> {
+    let mut local = LocalFacts {
+        duplicates: duplication.then(DuplicateFacts::default),
+        literals: literals.then(Vec::new),
+        ..LocalFacts::default()
+    };
     let (parsed, facts, metrics) = collect_metrics(path, source, Some(&mut local))?;
+
     Ok((parsed, facts, metrics, local))
 }
 

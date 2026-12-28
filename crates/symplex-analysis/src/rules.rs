@@ -1,5 +1,7 @@
+mod aggregate;
 mod conditional_state;
 mod explicit_any;
+mod patterns;
 mod placeholder;
 pub(crate) mod registry;
 mod unwrap;
@@ -28,9 +30,30 @@ pub struct Limits {
     pub logical_operators: Option<u64>,
 }
 
-/// Local syntax checks default to enabled. Metric limits require explicit settings.
+/// Both inclusive limits must be exceeded in one declaration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClassLimits {
+    pub methods: u64,
+    pub complexity: u64,
+}
+impl Default for ClassLimits {
+    fn default() -> Self {
+        Self {
+            methods: 20,
+            complexity: 50,
+        }
+    }
+}
+
+/// Standard scans check syntax, length, nesting and logical operators.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RuleOptions {
+    pub god_class: Option<ClassLimits>,
+    pub magic_values: Option<std::num::NonZeroU64>,
+    pub empty_handler: bool,
+    pub global_mutable_state: bool,
+    pub unreachable: bool,
+    pub potentially_unused: bool,
     pub limits: Limits,
     pub unwrap: bool,
     pub explicit_any: bool,
@@ -41,8 +64,19 @@ pub struct RuleOptions {
 impl Default for RuleOptions {
     fn default() -> Self {
         Self {
-            limits: Limits::default(),
+            limits: Limits {
+                physical_lines: Some(50),
+                nesting: Some(3),
+                logical_operators: Some(3),
+                ..Limits::default()
+            },
+            god_class: None,
+            magic_values: None,
             unwrap: true,
+            empty_handler: true,
+            global_mutable_state: true,
+            unreachable: true,
+            potentially_unused: true,
             explicit_any: true,
             conditional_state: true,
             placeholder: true,
@@ -59,9 +93,15 @@ impl RuleOptions {
         &self,
         path: LogicalPath,
         source: &[u8],
+        duplication: bool,
     ) -> Result<(ParsedInput, SyntaxFacts, MetricFacts, LocalFacts), ParseError> {
-        if self.enabled_syntax().next().is_some() {
-            return symplex_parser::extract_for_checks(path, source);
+        if duplication || self.enabled_syntax().next().is_some() {
+            return symplex_parser::extract_selected(
+                path,
+                source,
+                duplication,
+                self.magic_values.is_some(),
+            );
         }
         let (parsed, facts, metrics) = symplex_parser::extract_with_metrics(path, source)?;
         Ok((parsed, facts, metrics, LocalFacts::default()))
@@ -91,7 +131,7 @@ pub struct CheckedAnalysis {
 /// ```
 /// use symplex_analysis::{check, InputStatus, LogicalPath, RuleId, RuleOptions};
 ///
-/// let source = "fn read(x: X) { x.unwrap(); }";
+/// let source = "pub fn read(x: X) { x.unwrap(); }";
 /// let mut options = RuleOptions::default();
 /// options.limits.parameters = Some(0);
 /// let result = check(LogicalPath::new("src/lib.rs")?, source.as_bytes(), &options)?;
@@ -106,10 +146,11 @@ pub fn check(
     source: &[u8],
     options: &RuleOptions,
 ) -> Result<CheckedAnalysis, ParseError> {
-    let (parsed, facts, syntax, local) = options.extract(path, source)?;
+    let (mut parsed, facts, syntax, local) = options.extract(path, source, false)?;
     let text = str::from_utf8(source).ok();
+    let identifiers = std::mem::take(&mut parsed.identifiers);
     let measured = measure_input(parsed, facts, syntax, text)?;
-    evaluate(measured, &local, text, options)
+    evaluate(measured, &local, text, options, &identifiers)
 }
 
 pub(crate) fn evaluate(
@@ -117,6 +158,7 @@ pub(crate) fn evaluate(
     local: &LocalFacts,
     text: Option<&str>,
     options: &RuleOptions,
+    identifiers: &[ByteSpan],
 ) -> Result<CheckedAnalysis, ParseError> {
     let mut reports = Reports {
         findings: Vec::new(),
@@ -130,6 +172,9 @@ pub(crate) fn evaluate(
         for rule in options.enabled_syntax() {
             let mut context = SyntaxContext {
                 analysis,
+                options,
+                metrics: &measured.metrics,
+                identifiers,
                 local,
                 text,
                 rule,
@@ -156,6 +201,9 @@ struct Reports {
 
 struct SyntaxContext<'a> {
     analysis: &'a Analysis,
+    options: &'a RuleOptions,
+    metrics: &'a crate::Metrics,
+    identifiers: &'a [ByteSpan],
     local: &'a LocalFacts,
     text: &'a str,
     rule: &'a registry::SyntaxRule,

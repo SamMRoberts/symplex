@@ -76,6 +76,7 @@ fn comparison_matches_repeated_calls_by_evidence_and_detects_ambiguity() {
     policy
         .severity
         .insert(ScanRule::Local(RuleId::Unwrap), Severity::Warning);
+    policy.local.potentially_unused = false;
     let check = |text: &str| report("src/f.rs", text, &policy);
     let before = check("fn f() { x.unwrap(); y.unwrap(); }");
     let moved = check("\nfn f() {\n y.unwrap();\n x.unwrap(); }");
@@ -145,6 +146,7 @@ fn gate_incomplete_or_incompatible_evidence_cannot_pass() {
 fn comparison_separates_anonymous_metrics_from_the_named_parent() {
     let mut policy = ScanPolicy::default();
     policy.local.limits.parameters = Some(0);
+    policy.local.potentially_unused = false;
     let before = report("lib.rs", "fn f(x:X) { let read = || 1; }", &policy);
     let now = report("lib.rs", "fn f() { let read = |x:X| 1; }", &policy);
     let changed = now.compare(&before, Ratcheting).unwrap();

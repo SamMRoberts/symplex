@@ -36,9 +36,30 @@ A removed finding cannot cancel a new one. Compare numeric values in the unfavor
 
 Match by rule, logical path, qualified symbol, and stable evidence within the symbol. Line shifts alone must not create regressions. Test repeated occurrences and ambiguous matches. Preserve ambiguity as an incomplete comparison instead of silently discarding duplicates.
 
-The [library](../../crates/symplex-analysis/src/gates.rs) offers `current.compare(&prior, mode)` for two reports, `prior.baseline()` to retain compact evidence and `current.apply_gate(mode, Some(&baseline))` to update report statuses. Direct comparisons require compatible versions and local and architecture rules. Severity may differ between supplied reports. Numeric findings compare scores, categorical findings order `info` below `warning`.
+The [library](../../crates/symplex-analysis/src/gates.rs) offers `current.compare(&prior, mode)` for two reports, `prior.baseline()` to retain compact evidence and `current.apply_gate(mode, Some(&baseline))` to update report statuses. Direct comparisons require compatible versions and matching local, architecture and duplication settings. Severity may differ between supplied reports. Numeric findings compare scores, categorical findings order `info` below `warning`.
 
 Named scopes use their enclosing declarations. Anonymous callables also use a nearby binding or callee when available. Within a scope, evidence includes the method receiver, annotated identifier, macro name or hook call as applicable. Metric findings follow the callable through score changes. Architecture findings use the directed file pair. Renames or changed evidence can appear as removal plus addition. When a matching identity repeats on either side, comparison fails with `ambiguous`. The [gate tests](../../crates/symplex-analysis/tests/gates.rs) exercise these boundaries.
+
+The standard length, predicate, nesting, confirmed cycle and unreachable warnings follow the selected gate. Potentially unused declarations, empty handlers, mutable globals and all three optional checks are informational reviews. Only an explicit `warning` override on an enabled review makes it eligible to block. Review findings compare categorically, including the two minimum settings and the paired class setting. Copy identity uses its own scope and normalized tokens, independent of a peer's location.
+
+## Upgrading an existing baseline
+
+Snapshot v1 verifies its checksum and completeness before comparing the policy. Only the seven new IDs can be omitted when disabled. The original twelve settings, including disabled keys, must still match. A missing original ID or a newly enabled check prevents comparison. Invalid records, including impossible severities, are rejected.
+
+To compare with a snapshot made under the old defaults, add these assignments to `symplex.json`. Preserve your prior overrides where they differ.
+
+```json
+{
+  "rules": [
+    "quality.physical-lines=off", "quality.logical-operators=off",
+    "quality.nesting=off", "architecture.cycle=off",
+    "quality.empty-handler=off", "quality.global-mutable-state=off",
+    "quality.unreachable=off", "quality.potentially-unused=off"
+  ]
+}
+```
+
+To adopt the new defaults, remove these overrides and review a complete scan. Run `symplex scan . --local --write-baseline review.json` explicitly, review the changes and then run `symplex scan . --ci --baseline review.json`. An incompatible comparison returns exit 3 and leaves the existing file untouched. Git comparisons use the current policy on both trees.
 
 ## Baseline sources
 

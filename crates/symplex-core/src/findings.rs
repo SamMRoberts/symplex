@@ -13,12 +13,25 @@ pub enum RuleId {
     Placeholder,
     Unwrap,
     ExplicitAny,
+    GodClass,
+    MagicValues,
+    EmptyHandler,
+    GlobalMutableState,
+    Unreachable,
+    PotentiallyUnused,
 }
 
 impl RuleId {
     /// Independent of display text, source coordinates and enum ordering.
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::GodClass => "quality.god-class",
+            Self::MagicValues => "quality.magic-values",
+            Self::EmptyHandler => "quality.empty-handler",
+            Self::GlobalMutableState => "quality.global-mutable-state",
+            Self::Unreachable => "quality.unreachable",
+            Self::PotentiallyUnused => "quality.potentially-unused",
+
             Self::Cognitive => "quality.cognitive",
             Self::Cyclomatic => "quality.cyclomatic",
             Self::LogicalOperators => "quality.logical-operators",
@@ -55,8 +68,24 @@ pub enum Direction {
 }
 
 /// Supporting facts from the same revision as the primary location.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Evidence {
+    Class {
+        methods: u64,
+        complexity: u64,
+        max_methods: u64,
+        max_complexity: u64,
+    },
+    Repeated {
+        locations: Vec<ByteSpan>,
+        minimum: u64,
+    },
+    EmptyHandler,
+    MutableBinding,
+    Unreferenced,
+    Unreachable {
+        exit: ByteSpan,
+    },
     /// Versioned per-callable score in the rule's units.
     Measured {
         value: u64,
@@ -64,9 +93,13 @@ pub enum Evidence {
         direction: Direction,
     },
     /// Written receiver of a zero-argument method call.
-    Method { receiver: ByteSpan },
+    Method {
+        receiver: ByteSpan,
+    },
     /// Enclosing TypeScript annotation.
-    Annotation { span: ByteSpan },
+    Annotation {
+        span: ByteSpan,
+    },
     /// React import binding, original hook name and nearest conditional region.
     Hook {
         binding: ByteSpan,
@@ -74,7 +107,9 @@ pub enum Evidence {
         branch: Branch,
     },
     /// Macro name in a single-expression body.
-    Placeholder { name: ByteSpan },
+    Placeholder {
+        name: ByteSpan,
+    },
 }
 
 /// One local observation. No enforcement decision or source excerpts.

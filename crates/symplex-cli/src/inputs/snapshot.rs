@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::io;
 use symplex_analysis::{
-    Baseline, BaselineFinding, LogicalPath, REPORT_VERSION, Report, Severity, builtin_rule,
+    Baseline, BaselineFinding, LogicalPath, REPORT_VERSION, Report, RuleSetting, ScanPolicy,
+    builtin_rule,
 };
 
 const VERSION: u32 = 1;
@@ -26,7 +27,36 @@ fn parent<'a>(prepared: &Prepared, path: &'a LogicalPath) -> io::Result<(Directo
 }
 
 fn policy(settings: &Settings) -> Value {
-    json::policy(&settings.policy, settings)
+    let mut value = json::policy(&settings.policy, settings);
+    compact(&mut value);
+    value
+}
+
+// Only additions to v1 may be absent. Keep every original field, including
+// disabled maxima, and normalize only exact representations of "off".
+fn compact(policy: &mut Value) {
+    let Some(rules) = policy["rules"].as_object_mut() else {
+        return;
+    };
+    for id in [
+        "quality.god-class",
+        "quality.magic-values",
+        "quality.duplication",
+    ] {
+        if rules.get(id) == Some(&Value::Null) {
+            rules.remove(id);
+        }
+    }
+    for id in [
+        "quality.empty-handler",
+        "quality.global-mutable-state",
+        "quality.potentially-unused",
+        "quality.unreachable",
+    ] {
+        if rules.get(id) == Some(&Value::Bool(false)) {
+            rules.remove(id);
+        }
+    }
 }
 
 pub(crate) fn write(
@@ -89,7 +119,11 @@ pub(crate) fn load(
     path: &LogicalPath,
 ) -> Result<(Baseline, Option<String>), &'static str> {
     let (dir, name) = parent(prepared, path).map_err(|_| READ_ERROR)?;
-    let doc = read_document(&dir, name)?;
+    let mut doc = read_document(&dir, name)?;
+    if !doc["policy"]["rules"].is_object() {
+        return Err(INVALID);
+    }
+    compact(&mut doc["policy"]);
     if doc["snapshot_version"] != VERSION
         || doc["report_version"] != REPORT_VERSION
         || doc["policy"] != policy(&prepared.settings)
@@ -109,7 +143,7 @@ pub(crate) fn load(
         .as_array()
         .ok_or(INVALID)?
         .iter()
-        .map(|v| decode(v, &doc["policy"]["rules"]))
+        .map(|v| decode(v, &prepared.settings.policy))
         .collect::<Result<Vec<_>, _>>()?;
     Ok((
         Baseline {
@@ -135,16 +169,15 @@ fn encode(f: &BaselineFinding) -> Value {
            "severity":json::severity(f.severity),"value":f.value})
 }
 
-fn decode(value: &Value, rules: &Value) -> Result<BaselineFinding, &'static str> {
+fn decode(value: &Value, policy: &ScanPolicy) -> Result<BaselineFinding, &'static str> {
     let path = LogicalPath::new(value["path"].as_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
-    let rule = builtin_rule(value["rule"].as_str().ok_or(INVALID)?)
-        .ok_or(INVALID)?
-        .id();
-    let severity = match value["severity"].as_str() {
-        Some("info") => Severity::Info,
-        Some("warning") => Severity::Warning,
-        _ => return Err(INVALID),
-    };
+    let descriptor = builtin_rule(value["rule"].as_str().ok_or(INVALID)?).ok_or(INVALID)?;
+    let rule = descriptor.id();
+    let severity = policy
+        .severity
+        .get(&rule)
+        .copied()
+        .unwrap_or(descriptor.metadata().severity);
     let hex = value["fingerprint"]
         .as_str()
         .filter(|s| s.len() == 64 && s.is_ascii())
@@ -161,15 +194,15 @@ fn decode(value: &Value, rules: &Value) -> Result<BaselineFinding, &'static str>
         value: value["value"].as_u64(),
     };
     // Even removed findings must have been possible under the saved policy.
-    let valid = match &rules[rule.as_str()] {
-        Value::Number(limit) => record
-            .value
-            .zip(limit.as_u64())
-            .is_some_and(|(v, max)| v > max),
-        Value::Bool(true) => record.value.is_none(),
-        Value::Array(pairs) => !pairs.is_empty() && record.value.is_none(),
+    let valid = match descriptor.setting(policy) {
+        RuleSetting::Maximum(Some(max)) => record.value.is_some_and(|v| v > max),
+        RuleSetting::Toggle(true) | RuleSetting::Minimum(Some(_)) | RuleSetting::Class(Some(_)) => {
+            record.value.is_none()
+        }
+        RuleSetting::Forbidden(pairs) => !pairs.is_empty() && record.value.is_none(),
         _ => false,
     };
+    // The canonical encoding must include the exact effective severity.
     if !valid || encode(&record) != *value {
         return Err(INVALID);
     }

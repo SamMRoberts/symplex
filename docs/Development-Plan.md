@@ -1,6 +1,6 @@
 # Symplex development plan
 
-**Current status.** Milestones A through H (A1–H4), CLI1–CLI5 and RF1–RF8 are implemented. [Scans](specifications/Reporting.md) and [quality gates](specifications/Quality-Gates.md) are available through the analysis library and CLI. The CLI supports Git revisions, reviewed snapshots, text and versioned JSON output.
+**Current status.** Milestones A through H (A1–H4), CLI1–CLI5, RF1–RF8 and AP1–AP13 are implemented. [Scans](specifications/Reporting.md) and [quality gates](specifications/Quality-Gates.md) are available through the analysis library and CLI. The CLI supports Git revisions, reviewed snapshots, text and versioned JSON output.
 
 ## Assign one task
 
@@ -371,3 +371,25 @@ See [Adding a built-in rule](specifications/Rules.md#adding-a-built-in-rule) and
 | RF8 — Contributor workflow | RF7 | analysis, CLI | Exercise a temporary syntax rule through the CLI without changing its rule lists. Keep the shipped set unchanged. |
 
 Run `cargo test --locked -p symplex-analysis --test registry` for catalog coverage and `cargo test --locked -p symplex-analysis -p symplex-cli` for all category, reporting and baseline tests.
+
+## AP Anti-pattern detection
+
+See [decision 015](decisions/015-Anti-Pattern-Detection.md), the [rule settings](specifications/Rules.md#anti-pattern-policy) and [baseline migration](specifications/Quality-Gates.md#upgrading-an-existing-baseline). The five milestones cover compatibility, standard checks, optional file checks, repository duplication and rollout.
+
+| Task | Requires | Crates | Evidence |
+| --- | --- | --- | --- |
+| AP1 — Original policy | RF1–RF8, G1–G4, H1–H4 | analysis, CLI | Reverse file order with damaged syntax. Reproduce the 12-rule snapshot byte for byte. |
+| AP2 — Limits and cycles | AP1 | analysis, CLI | First violations at 51 lines, 4 logical operators and depth 4. One warning per confirmed cyclic edge. |
+| AP3 — Empty handlers | AP2 | all | Check TS catches, Rust error arms and compatible disabled additions. |
+| AP4 — Mutable globals | AP3 | all | Distinguish declarations from writes and local bindings. |
+| AP5 — Unreachable code | AP3 | all | Check exits, complete branches, callback and loop boundaries. |
+| AP6 — Potentially unused | AP3 | all | Protect exports, tests, ambiguous references and damaged files. |
+| AP7 — God Class | AP3 | core, analysis, CLI | Require both maxima on one declaration. |
+| AP8 — Magic values | AP3 | all | Group repeated literals by file and omit their contents. |
+| AP9 — Block facts | AP3 | parser, analysis | Check token counts, local roles and recovery. |
+| AP10 — Structural matches | AP9 | parser, analysis | Verify renamed bindings, preserve literals and suppress overlaps. |
+| AP11 — Repository duplication | AP8, AP10 | all | Check compatible files, ordering, identity and budget failure. |
+| AP12 — Gates and baselines | AP4–AP7, AP11 | analysis, CLI | Compare both revisions, promotions, snapshots, modes and exits. |
+| AP13 — Upgrade | AP12 | analysis, CLI, docs | Exercise documented settings, help, migration and workspace checks. |
+
+Run `cargo test --locked -p symplex-analysis --test antipatterns --test duplication`, the [CLI and baseline suites](Testing-Strategy.md) and all workspace checks.

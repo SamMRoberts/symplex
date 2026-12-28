@@ -5,6 +5,8 @@ use crate::{ByteSpan, LogicalPath};
 /// Source-independent reasons for a diagnostic, ordered by code name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DiagnosticCode {
+    /// Repository duplication work or storage limit exceeded.
+    DuplicationLimit,
     /// Grammar initialization failed.
     Grammar,
     /// The parser produced an invalid source range.

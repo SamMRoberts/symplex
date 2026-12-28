@@ -18,7 +18,7 @@ fn limits(offset: i64) -> Limits {
 #[test]
 fn each_callable_limit_is_inclusive_in_every_dialect() {
     use RuleId::*;
-    let rust = "fn f(a: bool, b: bool) {\n if a && b { if c { run() } }\n}";
+    let rust = "pub fn f(a: bool, b: bool) {\n if a && b { if c { run() } }\n}";
     let ts = "function f(a: boolean, b: boolean) {\n if (a && b) { if (c) run(); }\n}";
     for (file, source) in [("a.rs", rust), ("a.ts", ts), ("a.tsx", ts)] {
         let path = LogicalPath::new(file).unwrap();

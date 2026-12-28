@@ -180,7 +180,7 @@ fn usable(node: Node<'_>) -> bool {
     !node.has_error() || !(is_callable(node) || bound_callable(node).is_some())
 }
 
-fn is_callable(node: Node<'_>) -> bool {
+pub(crate) fn is_callable(node: Node<'_>) -> bool {
     matches!(
         node.kind(),
         "function_item"

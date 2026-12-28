@@ -106,6 +106,29 @@ Local scans default to advisory mode. Check the summary for partial coverage eve
 | `2` | Invalid invocation, configuration, or scan root, or a discovery limit was exceeded |
 | `3` | Required scan, comparison, or output could not complete |
 
+## Anti-pattern checks
+
+Standard scans warn above 50 physical lines per callable, three logical operators per condition and three nesting levels. Confirmed dependency cycles and definite unreachable code can also block a gate. Potentially unused declarations, empty error handlers and explicitly mutable globals appear for review. Existing language checks remain enabled.
+
+Enable the three optional reviews together with this command.
+
+```sh
+symplex scan . --local --rule quality.god-class=on --rule quality.magic-values=on --rule quality.duplication=on
+```
+
+The defaults require both more than 20 methods and combined complexity above 50, at least three uses of a literal per file, or at least 50 matching tokens per copy. Duplication follows consistent local renames and preserves literal values. Rust is compared with Rust, and TS with TSX.
+
+For a shared policy, use `symplex.json` at the scan root. This example promotes only the duplication review to a warning.
+
+```json
+{
+  "rules": ["quality.god-class=20,50", "quality.magic-values=3", "quality.duplication=50"],
+  "severity": ["quality.duplication=warning"]
+}
+```
+
+Use `--rule quality.nesting=off` to disable a check. Severity alone never enables a rule. See [all settings and limitations](docs/specifications/Rules.md#anti-pattern-policy). **Existing snapshots** require an equivalent policy. Restore prior settings or [review a fresh baseline](docs/specifications/Quality-Gates.md#upgrading-an-existing-baseline).
+
 ## Examples
 
 ### Scan a subdirectory

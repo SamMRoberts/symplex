@@ -12,12 +12,21 @@ pub struct ForbiddenImport {
     pub to: LogicalPath,
 }
 
-/// Explicit repository checks. Both rules are off by default.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Confirmed cycles are checked by default.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArchitecturePolicy {
     pub forbidden: Vec<ForbiddenImport>,
     /// Report each edge participating in a cycle, including self-loops.
     pub cycles: bool,
+}
+
+impl Default for ArchitecturePolicy {
+    fn default() -> Self {
+        Self {
+            forbidden: vec![],
+            cycles: true,
+        }
+    }
 }
 
 /// Repository rules with stable external identities.

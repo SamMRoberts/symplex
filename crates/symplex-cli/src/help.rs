@@ -23,6 +23,24 @@ const OPTIONS: &[(&str, &str)] = &[
   --forbid FROM=TO     Block imports between relative paths",
     ),
     (
+        "Anti-patterns",
+        "  Standard warnings
+    quality.physical-lines=50    quality.nesting=3
+    quality.logical-operators=3  architecture.cycle=on
+    quality.unreachable=on
+  Standard reviews
+    quality.potentially-unused=on  quality.empty-handler=on
+    quality.global-mutable-state=on
+  Optional reviews (use on for these defaults)
+    quality.god-class=20,50    Methods and complexity
+    quality.magic-values=3     Minimum uses per file
+    quality.duplication=50     Minimum tokens per copy
+  Set a rule to off to disable it. Promote a review
+  with --severity ID=warning after enabling the rule.
+  If settings change, review a fresh --write-baseline
+  snapshot or compare both revisions with --git.",
+    ),
+    (
         "Quality gates",
         "  --local              Use local defaults (advisory)
   --ci                 Use CI defaults (ratcheting)

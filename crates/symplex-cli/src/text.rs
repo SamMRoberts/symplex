@@ -3,8 +3,7 @@ use crate::inputs::{Input, Prepared};
 use crate::style::{Style, Tone};
 use std::io::Write;
 use symplex_analysis::{
-    ByteSpan, DiagnosticCode, Evidence, LogicalPath, Report, ScanEvidence, ScanFinding, Severity,
-    SourceLocation,
+    ByteSpan, Evidence, LogicalPath, Report, ScanEvidence, ScanFinding, Severity, SourceLocation,
 };
 
 type Error = Box<dyn std::error::Error>;
@@ -50,9 +49,41 @@ fn findings(
             let blocked = blockers.next_if_eq(&index).is_some();
             let location = position(prepared, &finding.primary.path, finding.primary.span)?;
             finding_row(finding, &location, blocked, style, &mut out)?;
+            related_locations(prepared, finding, &mut out)?;
             index += 1;
         }
         writeln!(out)?;
+    }
+    Ok(())
+}
+
+fn related_locations(
+    prepared: &Prepared,
+    finding: &ScanFinding,
+    mut out: impl Write,
+) -> Result<(), Error> {
+    match &finding.evidence {
+        ScanEvidence::Duplicate { tokens, peer } => writeln!(
+            out,
+            "    {tokens} tokens also at {}:{}",
+            peer.path.as_str().escape_debug(),
+            position(prepared, &peer.path, peer.span)?
+        )?,
+        ScanEvidence::Local(Evidence::Repeated { locations, .. }) => {
+            for &span in locations.iter().skip(1) {
+                writeln!(
+                    out,
+                    "    Also at {}",
+                    position(prepared, &finding.primary.path, span)?
+                )?;
+            }
+        }
+        ScanEvidence::Local(Evidence::Unreachable { exit }) => writeln!(
+            out,
+            "    Control exits at {}",
+            position(prepared, &finding.primary.path, *exit)?
+        )?,
+        _ => {}
     }
     Ok(())
 }
@@ -77,6 +108,20 @@ fn finding_row(
         ScanEvidence::Local(Evidence::Measured { value, limit, .. }) => {
             writeln!(out, "    Value {value}, maximum {limit}")?
         }
+        ScanEvidence::Local(Evidence::Class {
+            methods,
+            complexity,
+            max_methods,
+            max_complexity,
+        }) => writeln!(
+            out,
+            "    Methods {methods}, maximum {max_methods}. Combined complexity {complexity}, maximum {max_complexity}"
+        )?,
+        ScanEvidence::Local(Evidence::Repeated { locations, minimum }) => writeln!(
+            out,
+            "    {} occurrences, minimum {minimum}",
+            locations.len()
+        )?,
         ScanEvidence::Edge(edge) => {
             writeln!(out, "    Target  {}", edge.to.as_str().escape_debug())?
         }
@@ -102,7 +147,11 @@ fn diagnostics(
             location.push(':');
             location.push_str(&position(prepared, path, span)?);
         }
-        writeln!(err, "{location} {warning}: {}", reason(diagnostic.code))?;
+        writeln!(
+            err,
+            "{location} {warning}: {}",
+            crate::diagnostic::describe(diagnostic.code).guidance
+        )?;
     }
     for (path, d) in &outcome.baseline_diagnostics {
         let at = d
@@ -112,7 +161,7 @@ fn diagnostics(
             err,
             "baseline {}{at} {warning}: {}",
             path.as_str().escape_debug(),
-            reason(d.code)
+            crate::diagnostic::describe(d.code).guidance
         )?;
     }
     if let Some(error) = outcome.error {
@@ -151,7 +200,7 @@ fn recovery(error: &str) -> &'static str {
             "Invalid snapshot. Check the file or use an intact reviewed snapshot."
         }
         "incompatible_snapshot" | "incompatible" => {
-            "Incompatible baseline. Check the tool version, rules and filters."
+            "Incompatible baseline. Restore matching versions, rules and filters or review a new --write-baseline snapshot."
         }
         "ambiguous" => {
             "Cannot match repeated findings reliably. Review duplicate findings in both revisions."
@@ -177,28 +226,4 @@ fn position(prepared: &Prepared, path: &LogicalPath, span: ByteSpan) -> Result<S
     .positions(str::from_utf8(bytes)?)?
     .start;
     Ok(format!("{}:{}", pos.line, pos.column))
-}
-
-fn reason(code: DiagnosticCode) -> &'static str {
-    match code {
-        DiagnosticCode::InvalidUtf8 => "Invalid UTF-8. Save the file as UTF-8.",
-        DiagnosticCode::MissingToken => "Missing token. Check the syntax at this position.",
-        DiagnosticCode::UnexpectedSyntax => "Unexpected syntax. Review the indicated expression.",
-        DiagnosticCode::Unreadable => "Cannot read input. Check file permissions and retry.",
-        DiagnosticCode::TooLarge => {
-            "Input exceeds the byte budget. Narrow the scan or adjust --max-bytes."
-        }
-        DiagnosticCode::UnresolvedStateBinding => {
-            "Skipped conditional state check. Verify the React import and binding."
-        }
-        DiagnosticCode::UnsupportedExtension => {
-            "Unsupported extension. Supply Rust, TypeScript or TSX."
-        }
-        DiagnosticCode::Grammar => "Cannot load grammar. Check the parser build.",
-        DiagnosticCode::NoTree => "Parsing stopped. Review the file and retry.",
-        DiagnosticCode::Query => "Query initialization failed. Check grammar compatibility.",
-        DiagnosticCode::InvalidSpan => {
-            "Parser returned an invalid range. Check the grammar version."
-        }
-    }
 }

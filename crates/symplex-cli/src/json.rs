@@ -85,6 +85,13 @@ pub(crate) fn policy(policy: &ScanPolicy, settings: &Settings) -> Value {
             let value = match rule.setting(policy) {
                 RuleSetting::Toggle(on) => Value::from(on),
                 RuleSetting::Maximum(limit) => Value::from(limit),
+                RuleSetting::Minimum(n) => {
+                    n.map_or(Value::Null, |min| json!({"minimum":min.get()}))
+                }
+                RuleSetting::Class(pair) => pair.map_or(
+                    Value::Null,
+                    |p| json!({"methods":p.methods,"complexity":p.complexity}),
+                ),
                 RuleSetting::Forbidden(pairs) => Value::Array(
                     pairs
                         .iter()
@@ -124,20 +131,7 @@ fn coverage(report: &Report) -> Value {
 }
 
 fn diagnostic((path, d): &(LogicalPath, Diagnostic)) -> Value {
-    use DiagnosticCode::*;
-    let code = match d.code {
-        Grammar => "grammar",
-        InvalidSpan => "invalid_span",
-        InvalidUtf8 => "invalid_utf8",
-        MissingToken => "missing_token",
-        NoTree => "no_tree",
-        Query => "query",
-        TooLarge => "too_large",
-        UnexpectedSyntax => "unexpected_syntax",
-        Unreadable => "unreadable",
-        UnresolvedStateBinding => "unresolved_state_binding",
-        UnsupportedExtension => "unsupported_extension",
-    };
+    let code = crate::diagnostic::describe(d.code).code;
     let mut record = json!({"path":path.as_str(),"code":code});
     if let Some(range) = d.span {
         record["span"] = span(range);
@@ -168,10 +162,31 @@ fn finding(f: &ScanFinding) -> Value {
 
 fn evidence(e: &ScanEvidence) -> Value {
     let local = match e {
+        ScanEvidence::Duplicate { tokens, peer } => {
+            return json!({"kind":"duplicate","tokens":tokens,"peer":{"path":peer.path.as_str(),"span":span(peer.span)}});
+        }
         ScanEvidence::Edge(edge) => return json!({"kind":"edge","edge":graph::edge(edge)}),
         ScanEvidence::Local(local) => local,
     };
     match *local {
+        Evidence::Class {
+            methods,
+            complexity,
+            max_methods,
+            max_complexity,
+        } => {
+            json!({"kind":"class","methods":methods,"complexity":complexity,"max_methods":max_methods,"max_complexity":max_complexity})
+        }
+        Evidence::Repeated {
+            ref locations,
+            minimum,
+        } => {
+            json!({"kind":"repeated","count":locations.len(),"locations":locations.iter().copied().map(span).collect::<Vec<_>>(),"minimum":minimum})
+        }
+        Evidence::EmptyHandler => json!({"kind":"empty_handler"}),
+        Evidence::MutableBinding => json!({"kind":"mutable_binding"}),
+        Evidence::Unreferenced => json!({"kind":"unreferenced"}),
+        Evidence::Unreachable { exit } => json!({"kind":"unreachable","exit":span(exit)}),
         Evidence::Measured {
             value,
             limit,

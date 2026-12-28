@@ -3,7 +3,12 @@ use symplex_analysis::{
     check,
 };
 
-fn scan(path: &str, source: &str, options: RuleOptions) -> CheckedAnalysis {
+fn scan(path: &str, source: &str, mut options: RuleOptions) -> CheckedAnalysis {
+    // Exercise the original syntax checks independently from AP3–AP6.
+    options.potentially_unused = false;
+    options.global_mutable_state = false;
+    options.empty_handler = false;
+    options.unreachable = false;
     check(LogicalPath::new(path).unwrap(), source.as_bytes(), &options).unwrap()
 }
 

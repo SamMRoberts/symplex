@@ -11,10 +11,17 @@ fn catalog_has_one_entry_per_stable_id_including_disabled_rules() {
             "architecture.forbidden-import",
             "quality.cognitive",
             "quality.cyclomatic",
+            "quality.duplication",
+            "quality.empty-handler",
+            "quality.global-mutable-state",
+            "quality.god-class",
             "quality.logical-operators",
+            "quality.magic-values",
             "quality.nesting",
             "quality.parameters",
             "quality.physical-lines",
+            "quality.potentially-unused",
+            "quality.unreachable",
             "react.conditional-state",
             "rust.placeholder",
             "rust.unwrap",
@@ -26,6 +33,14 @@ fn catalog_has_one_entry_per_stable_id_including_disabled_rules() {
         let rule = builtin_rule(name).unwrap();
         assert_eq!(rule.id().as_str(), name);
         assert!(!rule.metadata().message.is_empty());
+    }
+}
+
+fn default_maximum(id: ScanRule) -> Option<u64> {
+    match id.as_str() {
+        "quality.logical-operators" | "quality.nesting" => Some(3),
+        "quality.physical-lines" => Some(50),
+        _ => None,
     }
 }
 
@@ -41,14 +56,24 @@ fn setting_access_changes_only_the_selected_rule() {
         let max = Some(i as u64);
         let expected = match rule.setting_mut(&mut policy) {
             RuleSettingMut::Toggle(value) => {
-                assert_eq!(*value, matches!(rule.id(), ScanRule::Local(_)));
+                assert!(*value);
                 *value = !*value;
                 RuleSetting::Toggle(*value)
             }
             RuleSettingMut::Maximum(value) => {
-                assert_eq!(*value, None);
+                assert_eq!(*value, default_maximum(rule.id()));
                 *value = max;
                 RuleSetting::Maximum(max)
+            }
+            RuleSettingMut::Minimum(value, default) => {
+                assert_eq!(*value, None);
+                *value = Some(default);
+                RuleSetting::Minimum(*value)
+            }
+            RuleSettingMut::Class(value) => {
+                assert_eq!(*value, None);
+                *value = Some(ClassLimits::default());
+                RuleSetting::Class(*value)
             }
             RuleSettingMut::Forbidden(pairs) => {
                 assert!(pairs.is_empty());
@@ -141,7 +166,7 @@ fn syntax_settings_select_only_their_own_findings_and_diagnostics() {
 
 #[test]
 fn individual_maxima_select_the_corresponding_callable_measurement() {
-    let source = b"fn f(x: bool, y: bool) {\n if x && y {}\n}";
+    let source = b"pub fn f(x: bool, y: bool) {\n if x && y {}\n}";
     for (name, value) in [
         ("quality.cognitive", 2),
         ("quality.cyclomatic", 3),
@@ -219,8 +244,16 @@ fn catalog_distinguishes_execution_stages_even_for_disabled_rules() {
     use RuleCategory::*;
     for rule in builtin_rules() {
         let expected = match rule.id() {
+            ScanRule::Duplication => Repository,
             ScanRule::Architecture(_) => Architecture,
-            ScanRule::Local(id) if id.as_str().starts_with("quality.") => Metric,
+            ScanRule::Local(_)
+                if matches!(
+                    rule.setting(&ScanPolicy::default()),
+                    RuleSetting::Maximum(_)
+                ) =>
+            {
+                Metric
+            }
             ScanRule::Local(_) => Syntax,
         };
         assert_eq!(rule.category(), expected, "{}", rule.id().as_str());
