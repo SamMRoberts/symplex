@@ -4,6 +4,7 @@ use tree_sitter::Node;
 
 pub(super) fn kind(node: Node<'_>, language: Language) -> Option<DeclarationKind> {
     match language {
+        Language::Python => super::python::kind(node),
         Language::CSharp => csharp_kind(node),
         Language::Rust => rust_kind(node),
         Language::TypeScript | Language::Tsx => typescript_kind(node),
@@ -34,10 +35,10 @@ pub(super) fn declaration(
     kind: DeclarationKind,
     scope: Option<ByteSpan>,
 ) -> Result<Option<Declaration>, SpanError> {
-    let field = if kind == DeclarationKind::Implementation {
-        "type"
-    } else {
-        "name"
+    let field = match (node.kind(), kind) {
+        ("assignment", _) => "left",
+        (_, DeclarationKind::Implementation) => "type",
+        _ => "name",
     };
     let Some(name) = node
         .child_by_field_name(field)

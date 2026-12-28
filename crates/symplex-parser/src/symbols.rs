@@ -1,6 +1,7 @@
 mod declarations;
 mod jsx;
 mod modules;
+pub(crate) mod python;
 mod uses;
 
 pub(super) use declarations::bound_callable;
@@ -69,6 +70,9 @@ impl Context {
         facts
             .additional
             .observe(node, source, &mut self.control, self.in_test)?;
+        if language == Language::Python {
+            facts.observe_python(node, source, &self.control)?;
+        }
         if language == Language::CSharp {
             facts
                 .additional
@@ -159,6 +163,18 @@ impl SyntaxFacts {
         mut local: Option<&mut LocalFacts>,
     ) -> Result<(), SpanError> {
         // Keep nesting on the heap and restore the enclosing scope at each sibling.
+        let mut names = std::collections::BTreeSet::new();
+        let mut visit = |node, mut ctx: Context| {
+            if language == Language::Python {
+                if python::missing_body(node) {
+                    return Ok(None);
+                }
+                ctx.observe(node, source, language, local.as_deref_mut())?;
+                self.python_node(node, source, ctx, &mut names)
+            } else {
+                self.visit(node, source, language, ctx, local.as_deref_mut())
+            }
+        };
         let mut cursor = root.walk();
         let mut parents = Vec::new();
         let file = checked_span(root, source)?;
@@ -178,8 +194,7 @@ impl SyntaxFacts {
             if node.is_named()
                 && !node.is_error()
                 && !node.is_missing()
-                && let Some(inner) =
-                    self.visit(node, source, language, context, local.as_deref_mut())?
+                && let Some(inner) = visit(node, context)?
                 && cursor.goto_first_child()
             {
                 parents.push(context);

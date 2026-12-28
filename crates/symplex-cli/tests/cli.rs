@@ -302,7 +302,7 @@ fn json_is_one_stable_document_across_roots_and_creation_orders() {
         ),
         ("store.ts", "import './工具'; export const data = 1;"),
         ("f.rs", "fn f(x: X) { x.unwrap(); }"),
-        ("skip.py", "SECRET"),
+        ("skip.rb", "SECRET"),
     ];
     write_files(root.path(), &files);
     let mut reversed = files;
@@ -347,7 +347,7 @@ fn assert_finding_parity(doc: &Value, text: &Output, files: [(&str, &str); 4]) {
         files.map(|(p, s)| {
             (
                 LogicalPath::new(p).unwrap(),
-                if p.ends_with(".py") {
+                if p.ends_with(".rb") {
                     ScanInput::Excluded
                 } else {
                     ScanInput::Source(s.as_bytes())

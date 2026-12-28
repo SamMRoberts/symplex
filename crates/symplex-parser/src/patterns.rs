@@ -43,8 +43,8 @@ impl LocalFacts {
             duplicates.observe(node, text, owner)?;
         }
         match node.kind() {
-            "number" | "integer_literal" | "float_literal" | "string" | "string_literal"
-            | "raw_string_literal" => {
+            "integer" | "float" | "number" | "integer_literal" | "float_literal" | "string"
+            | "string_literal" | "raw_string_literal" => {
                 if let Some(literals) = &mut self.literals {
                     literals.extend(logic_literal(node, text)?);
                 }
@@ -279,7 +279,7 @@ pub(crate) fn always_exits(node: Node<'_>, allow_jump: bool) -> bool {
             return false;
         }
         match n.kind() {
-            "return_statement" | "throw_statement" | "return_expression" => {}
+            "raise_statement" | "return_statement" | "throw_statement" | "return_expression" => {}
             "break_statement"
             | "break_expression"
             | "continue_statement"
@@ -447,7 +447,7 @@ impl DuplicateFacts {
         }
         if matches!(
             n.kind(),
-            "arrow_function" | "closure_expression" | "lambda_expression"
+            "lambda" | "arrow_function" | "closure_expression" | "lambda_expression"
         ) && let Some(body) = n.child_by_field_name("body")
             && !matches!(body.kind(), "block" | "statement_block")
         {
@@ -485,7 +485,7 @@ impl DuplicateFacts {
 
     fn fixed_name(&mut self, n: Node<'_>, text: &str) -> Result<(), SpanError> {
         let name = match n.kind() {
-            "invocation_expression" | "call_expression" | "new_expression" => n
+            "call" | "invocation_expression" | "call_expression" | "new_expression" => n
                 .child_by_field_name("function")
                 .or_else(|| n.child_by_field_name("constructor")),
             "shorthand_property_identifier" | "shorthand_field_identifier" => Some(n),

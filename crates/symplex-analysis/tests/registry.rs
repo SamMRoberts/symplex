@@ -11,6 +11,14 @@ const EXPECTED_IDS: &[&str] = &[
     "csharp.rethrow",
     "csharp.return-disposed",
     "csharp.shared-lock",
+    "python.assert-tuple",
+    "python.bare-except",
+    "python.call-default",
+    "python.literal-identity",
+    "python.mutable-default",
+    "python.print-call",
+    "python.raise-not-implemented",
+    "python.singleton-comparison",
     "quality.blocking-async",
     "quality.boolean-flag",
     "quality.busy-wait",
@@ -55,6 +63,8 @@ const EXPECTED_IDS: &[&str] = &[
     "typescript.explicit-any",
 ];
 const OPTIONAL_TOGGLES: &[&str] = &[
+    "python.call-default",
+    "python.print-call",
     "csharp.http-client-loop",
     "csharp.missing-disposal",
     "quality.boolean-flag",

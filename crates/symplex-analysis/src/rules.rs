@@ -6,6 +6,7 @@ mod flow;
 mod patterns;
 mod performance;
 mod placeholder;
+mod python;
 pub(crate) mod registry;
 mod reliability;
 mod state;
@@ -53,6 +54,14 @@ impl Default for ClassLimits {
 /// Standard scans check syntax, length, nesting and logical operators.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RuleOptions {
+    pub python_assert_tuple: bool,
+    pub python_bare_except: bool,
+    pub python_call_default: bool,
+    pub python_literal_identity: bool,
+    pub python_mutable_default: bool,
+    pub python_print_call: bool,
+    pub python_raise_not_implemented: bool,
+    pub python_singleton_comparison: bool,
     pub csharp_async_void: bool,
     pub csharp_broken_null_chain: bool,
     pub csharp_http_client_loop: bool,
@@ -108,6 +117,14 @@ impl Default for RuleOptions {
                 logical_operators: Some(3),
                 ..Limits::default()
             },
+            python_assert_tuple: true,
+            python_bare_except: true,
+            python_call_default: false,
+            python_literal_identity: true,
+            python_mutable_default: true,
+            python_print_call: false,
+            python_raise_not_implemented: true,
+            python_singleton_comparison: true,
             csharp_async_void: true,
             csharp_broken_null_chain: true,
             csharp_http_client_loop: false,

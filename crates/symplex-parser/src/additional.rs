@@ -2,7 +2,9 @@
 //! literals remain spans in the input revision.
 mod branches;
 mod csharp;
+mod python;
 pub use csharp::CSharpFacts;
+pub use python::PythonFacts;
 mod members;
 mod values;
 use crate::{Site, checked_span as span, metrics::is_callable, symbols::bound_callable};
@@ -13,6 +15,7 @@ pub use values::{Binding, Invocation, LiteralValue, Write};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Facts {
     pub csharp: CSharpFacts,
+    pub python: PythonFacts,
     pub functions: Vec<Function>,
     pub cases: Vec<(Site, u64)>,
     pub fields: Vec<(Site, u64)>,
@@ -153,12 +156,13 @@ impl Facts {
                     .count();
                 self.cases.push((site(node, text, scope)?, count as u64));
             }
-            "match_expression" | "switch_statement" => {
+            "match_expression" | "match_statement" | "switch_statement" => {
                 if let Some(body) = node.child_by_field_name("body") {
                     let count = items(body)
                         .filter(|c| {
                             matches!(c.kind(), "switch_case" | "match_arm")
                                 || crate::metrics::csharp_case(*c)
+                                || crate::metrics::python_case(*c)
                         })
                         .count();
                     self.cases.push((site(node, text, scope)?, count as u64));
@@ -197,6 +201,10 @@ impl Facts {
                         | "ternary_expression"
                         | "switch_statement"
                         | "match_expression"
+                        | "match_statement"
+                        | "boolean_operator"
+                        | "conditional_expression"
+                        | "raise_statement"
                         | "try_expression"
                         | "throw_statement"
                         | "try_statement"

@@ -40,7 +40,7 @@ pub struct CallableMetrics {
     pub lines: LineCounts,
     /// Inclusive span length, counting blank lines and nested callables.
     pub physical_lines: usize,
-    /// Value parameters, excluding Rust receivers and type-only TypeScript `this`.
+    /// Value parameters, excluding Rust receivers, Python method receivers and type-only TypeScript `this`.
     pub parameters: usize,
     /// Peak active control structures, with alternatives at the same depth.
     pub max_nesting: usize,

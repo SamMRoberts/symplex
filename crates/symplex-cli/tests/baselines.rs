@@ -1272,3 +1272,135 @@ fn csharp_complexity_only_thresholds_and_migration() {
         assert_eq!(d["findings"].as_array().unwrap().len(), expected);
     }
 }
+
+#[test]
+fn python_snapshot_compatibility_is_independent_of_csharp() {
+    let t = tempdir().unwrap();
+    let root = t.path();
+    fs::write(root.join("A.cs"), "class A{}").unwrap();
+    document(run(root, &WRITE), 0);
+    let file = root.join("review.json");
+    let original = fs::read(&file).unwrap();
+    fs::write(root.join("model.pyi"), "class Model: ...").unwrap();
+    assert_eq!(
+        document(run(root, &READ), 3)["comparison_error"],
+        "incompatible_snapshot"
+    );
+    assert_eq!(fs::read(&file).unwrap(), original);
+    document(run(root, &WRITE), 0);
+    document(run(root, &READ), 0);
+    fs::remove_file(root.join("model.pyi")).unwrap();
+    document(run(root, &READ), 0);
+    document(
+        run(
+            root,
+            &[
+                "--baseline",
+                "review.json",
+                "--rule",
+                "python.mutable-default=off",
+            ],
+        ),
+        3,
+    );
+}
+
+#[test]
+fn python_mixed_selection_and_gates() {
+    let t = tempdir().unwrap();
+    let root = t.path();
+    fs::write(
+        root.join("test.py"),
+        "def f(x=[]):\n    assert (x, 'PrivateFixture')\n",
+    )
+    .unwrap();
+    for name in [".venv", "__pycache__", "venv", ".tox", "site-packages"] {
+        fs::create_dir(root.join(name)).unwrap();
+        fs::write(root.join(name).join("bad.py"), "class :").unwrap();
+    }
+    let doc = document(run(root, &["--mode", "strict"]), 1);
+    assert_eq!(doc["files"][0]["language"], "python");
+    assert_eq!(doc["findings"][0]["rule"], "python.mutable-default");
+    assert_eq!(doc["findings"][1]["rule"], "python.assert-tuple");
+    assert_eq!(doc["blocking"], json!([1]));
+    assert!(!doc.to_string().contains("PrivateFixture"));
+    document(
+        run(
+            root,
+            &["--mode", "strict", "--rule", "python.assert-tuple=off"],
+        ),
+        0,
+    );
+    document(
+        run(
+            root,
+            &[
+                "--mode",
+                "strict",
+                "--rule",
+                "python.assert-tuple=off",
+                "--severity",
+                "python.mutable-default=warning",
+            ],
+        ),
+        1,
+    );
+    let d = document(
+        run(
+            root,
+            &["--complexity-only", "--rule", "quality.cyclomatic=0"],
+        ),
+        0,
+    );
+    assert_eq!(d["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(d["findings"][0]["rule"], "quality.cyclomatic");
+    fs::write(root.join("pyproject.toml"), "[invalid").unwrap();
+    document(run(root, &WRITE), 3);
+    document(
+        run(
+            root,
+            &[
+                "--write-baseline",
+                "review.json",
+                "--exclude",
+                "pyproject.toml",
+            ],
+        ),
+        0,
+    );
+}
+
+#[test]
+fn python_git_compares_each_revisions_source_roots() {
+    let t = repository();
+    let root = t.path();
+    for dir in ["live", "mock"] {
+        fs::create_dir(root.join(dir)).unwrap();
+        fs::write(root.join(dir).join("model.py"), "class Item: pass").unwrap();
+    }
+    fs::write(root.join("view.py"), "from model import Item\n").unwrap();
+    let meta = root.join("pyproject.toml");
+    let project = |dir: &str| format!("[tool.setuptools.packages.find]\nwhere=['{dir}']\n");
+    fs::write(&meta, project("mock")).unwrap();
+    let before = commit(root);
+    fs::write(&meta, project("live")).unwrap();
+    let doc = document(
+        run(
+            root,
+            &[
+                "--git",
+                "HEAD",
+                "--include",
+                "**/*.py",
+                "--mode",
+                "regression",
+                "--forbid",
+                "view.py=live",
+            ],
+        ),
+        1,
+    );
+    assert_eq!(doc["changes"]["added"], json!([0]));
+    assert_eq!(git(root, &["rev-parse", "HEAD"]), before);
+    assert_eq!(fs::read_to_string(meta).unwrap(), project("live"));
+}

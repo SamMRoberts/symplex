@@ -1,5 +1,5 @@
 //! Reviewed snapshots are bounded, source-free and independent of output format.
-use super::{Directory, Kind, Prepared, Settings, read};
+use super::{Directory, Kind, Prepared, read};
 use crate::json;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -26,14 +26,21 @@ fn parent<'a>(prepared: &Prepared, path: &'a LogicalPath) -> io::Result<(Directo
     Ok((dir, name))
 }
 
-fn policy(settings: &Settings, csharp: bool) -> Value {
+fn policy(prepared: &Prepared, previous: &Value) -> Value {
+    let settings = &prepared.settings;
     let mut value = json::policy(&settings.policy, settings);
-    if csharp {
-        value["csharp"] = json!(1);
-    } else {
-        for field in ["rules", "severity"] {
-            if let Some(map) = value[field].as_object_mut() {
-                map.retain(|name, _| !name.starts_with("csharp."));
+    for (language, selected) in [
+        ("csharp", super::has_csharp(&prepared.inputs)),
+        ("python", super::has_python(&prepared.inputs)),
+    ] {
+        if selected || previous[language] == 1 {
+            value[language] = json!(1);
+        } else {
+            let prefix = format!("{language}.");
+            for field in ["rules", "severity"] {
+                if let Some(map) = value[field].as_object_mut() {
+                    map.retain(|name, _| !name.starts_with(&prefix));
+                }
             }
         }
     }
@@ -99,7 +106,7 @@ pub(crate) fn write(
     let findings = baseline.findings.iter().map(encode).collect::<Vec<_>>();
     let mut doc = json!({
         "snapshot_version":VERSION,"report_version":REPORT_VERSION,
-        "revision":revision,"complete":true,"policy":policy(&prepared.settings,super::has_csharp(&prepared.inputs)),
+        "revision":revision,"complete":true,"policy":policy(prepared,&Value::Null),
         "findings":findings,
     });
     doc["checksum"] = Value::String(checksum(&doc));
@@ -144,11 +151,7 @@ pub(crate) fn load(
     compact(&mut doc["policy"]);
     if doc["snapshot_version"] != VERSION
         || doc["report_version"] != REPORT_VERSION
-        || doc["policy"]
-            != policy(
-                &prepared.settings,
-                super::has_csharp(&prepared.inputs) || doc["policy"]["csharp"] == 1,
-            )
+        || doc["policy"] != policy(prepared, &doc["policy"])
     {
         return Err(STALE);
     }

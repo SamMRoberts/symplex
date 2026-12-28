@@ -54,6 +54,14 @@ const OPTIONS: &[(&str, &str)] = &[
     quality.catch-all       quality.exception-control-flow
     quality.busy-wait          quality.loop-string-concat
     rust.forced-unwrap
+  Python warnings
+    python.assert-tuple=on     python.literal-identity=on
+    python.raise-not-implemented=on
+  Python reviews
+    python.bare-except=on      python.mutable-default=on
+    python.singleton-comparison=on
+  Optional Python reviews
+    python.call-default        python.print-call
   C# warnings
     csharp.rethrow=on          csharp.return-disposed=on
     csharp.null-dereference=on
@@ -99,7 +107,7 @@ pub fn show(scan: bool) -> io::Result<()> {
     let mut out = io::stdout().lock();
     writeln!(
         out,
-        "{}  ·  Static analysis for Rust, TypeScript, TSX and C#",
+        "{}  ·  Scan Rust, TypeScript, TSX, C# and Python",
         style.label(Tone::Info, "Symplex")
     )?;
     writeln!(

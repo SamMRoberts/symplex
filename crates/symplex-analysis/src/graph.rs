@@ -1,6 +1,7 @@
 mod architecture;
 mod csharp;
 mod metrics;
+mod python;
 mod resolve;
 
 pub use architecture::{
@@ -169,6 +170,7 @@ pub(crate) fn ordered<T>(
 }
 
 pub(crate) struct Builder<'a> {
+    pub(crate) python: python::Projects,
     pub(crate) csharp: csharp::Repository,
     paths: Paths<'a>,
     pending: BTreeMap<LogicalPath, Vec<(DependencySite, Resolution)>>,
@@ -180,6 +182,7 @@ impl<'a> Builder<'a> {
     pub(crate) fn new(paths: impl Iterator<Item = &'a LogicalPath>) -> Self {
         Self {
             paths: Paths::new(paths),
+            python: Default::default(),
             csharp: Default::default(),
             pending: BTreeMap::new(),
             blocked: BTreeSet::new(),
@@ -197,6 +200,14 @@ impl<'a> Builder<'a> {
         let path = &parsed.coverage.path;
         if crate::generated(path, text) {
             self.generated.insert(path.clone());
+        }
+        if parsed.language == crate::Language::Python {
+            self.pending.insert(
+                path.clone(),
+                self.python
+                    .references(&self.paths, path, text, &facts.imports),
+            );
+            return Ok(());
         }
         if parsed.language == crate::Language::CSharp {
             self.csharp.observe(path, text, facts);

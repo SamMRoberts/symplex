@@ -9,6 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+toml = { version = "1.2.3", default-features = false, features = ["parse", "std", "serde"] }
 roxmltree = "0.21.1"
 symplex-core = { path = "../symplex-core" }
 symplex-parser = { path = "../symplex-parser" }

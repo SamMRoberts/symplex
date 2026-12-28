@@ -134,7 +134,10 @@ impl MetricFacts {
             None => &mut self.top_level,
         };
         if field == Some("condition")
-            || matches!(node.kind(), "when_clause" | "catch_filter_clause")
+            || matches!(
+                node.kind(),
+                "if_clause" | "when_clause" | "catch_filter_clause"
+            )
         {
             let span = checked_span(node, source)?;
             context.condition = Some(span);
@@ -165,7 +168,7 @@ impl MetricFacts {
 }
 
 fn is_case(node: Node<'_>) -> bool {
-    node.kind() == "switch_case" || tested_pattern(node) || csharp_case(node)
+    node.kind() == "switch_case" || tested_pattern(node) || csharp_case(node) || python_case(node)
 }
 
 fn tested_pattern(node: Node<'_>) -> bool {
@@ -177,16 +180,23 @@ fn tested_pattern(node: Node<'_>) -> bool {
 
 fn boolean(node: Node<'_>) -> Option<BooleanOperator> {
     let operator = match node.kind() {
-        "&&" => BooleanOperator::And,
-        "||" => BooleanOperator::Or,
+        "and" | "&&" => BooleanOperator::And,
+        "or" | "||" => BooleanOperator::Or,
         _ => return None,
     };
-    matches!(node.parent()?.kind(), "binary_expression" | "let_chain").then_some(operator)
+    matches!(
+        node.parent()?.kind(),
+        "boolean_operator" | "binary_expression" | "let_chain"
+    )
+    .then_some(operator)
 }
 
 // A damaged body has no reliable owner. Descending into it would silently
 // charge its decisions to the surrounding scope.
 fn usable(node: Node<'_>) -> bool {
+    if crate::symbols::python::missing_body(node) {
+        return false;
+    }
     if node.is_error() || node.is_missing() {
         return false;
     }
@@ -204,7 +214,9 @@ pub(crate) fn is_callable(node: Node<'_>) -> bool {
     }
     matches!(
         node.kind(),
-        "method_declaration"
+        "function_definition"
+            | "lambda"
+            | "method_declaration"
             | "constructor_declaration"
             | "destructor_declaration"
             | "operator_declaration"
@@ -234,8 +246,21 @@ fn callable(node: Node<'_>, source: &str) -> Result<CallableSyntax, SpanError> {
             parameters.push(ParameterKind::Value);
         }
         for param in list.named_children(&mut list.walk()) {
-            if !param.is_extra() && param.kind() != "attribute_item" {
-                parameters.push(parameter(param));
+            if !param.is_extra()
+                && !matches!(
+                    param.kind(),
+                    "attribute_item" | "positional_separator" | "keyword_separator"
+                )
+            {
+                let receiver = parameters.is_empty()
+                    && crate::symbols::python::method(node)
+                    && crate::symbols::python::parameter_name(param)
+                        .is_some_and(|id| matches!(&source[id.byte_range()], "self" | "cls"));
+                parameters.push(if receiver {
+                    ParameterKind::Receiver
+                } else {
+                    parameter(param)
+                });
             }
         }
     } else if node.child_by_field_name("parameter").is_some() {
@@ -259,26 +284,40 @@ fn parameter(node: Node<'_>) -> ParameterKind {
     }
 }
 
+fn conditional_kind(node: Node<'_>) -> ControlKind {
+    if node.parent().is_some_and(|p| {
+        p.kind() == "else_clause" || p.child_by_field_name("alternative") == Some(node)
+    }) {
+        ControlKind::ElseIf
+    } else {
+        ControlKind::If
+    }
+}
+
 fn control(node: Node<'_>) -> Option<ControlKind> {
     use ControlKind::*;
     Some(match node.kind() {
-        "if_expression" | "if_statement"
-            if node.parent().is_some_and(|p| {
-                p.kind() == "else_clause" || p.child_by_field_name("alternative") == Some(node)
-            }) =>
-        {
-            ElseIf
-        }
-        "if_expression" | "if_statement" => If,
+        "elif_clause" => ElseIf,
+        "if_expression" | "if_statement" => conditional_kind(node),
         "for_expression" | "while_expression" | "loop_expression" | "for_statement"
-        | "for_in_statement" | "while_statement" | "do_statement" | "foreach_statement" => Loop,
-        "match_expression" => Match,
+        | "for_in_statement" | "while_statement" | "do_statement" | "foreach_statement"
+        | "for_in_clause" => Loop,
+        "match_statement" | "match_expression" => Match,
         "switch_expression" | "switch_statement" => Switch,
-        "when_clause" | "catch_filter_clause" => Guard,
-        "catch_clause" => Catch,
+        "if_clause" | "when_clause" | "catch_filter_clause" => Guard,
+        "except_clause" | "catch_clause" => Catch,
         "conditional_expression" | "ternary_expression" => Ternary,
         _ => return None,
     })
+}
+
+pub(crate) fn python_case(node: Node<'_>) -> bool {
+    node.kind() == "case_clause"
+        && (node.child_by_field_name("guard").is_some()
+            || node
+                .named_child(0)
+                .and_then(|p| p.child(0))
+                .is_some_and(|p| p.kind() != "_"))
 }
 
 pub(crate) fn csharp_case(node: Node<'_>) -> bool {

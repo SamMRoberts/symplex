@@ -1,10 +1,12 @@
 # Symplex architecture
 
-The [workspace](../Cargo.toml) builds the shared core contracts, a single-input parser, a multi-file analysis library and a scanning CLI for local and CI use. The parser depends on core, the Tree-sitter runtime and the Rust, C# and TypeScript grammar crates. Analysis depends on core and parser. It associates local bindings, identifies React relationships, calculates [versioned metrics](specifications/Metrics.md) and evaluates [local rules](specifications/Rules.md). It also resolves [repository dependencies](specifications/Metrics.md#repository-graph) over an explicit path table and evaluates [architecture policies](specifications/Rules.md#architecture-checks). The optional [duplication index](decisions/015-Anti-Pattern-Detection.md) lives in analysis and is scoped to one scan. The CLI depends on analysis and renders the [same report](specifications/Reporting.md#shared-result) available to Rust callers.
+The [workspace](../Cargo.toml) builds the shared core contracts, a single-input parser, a multi-file analysis library and a scanning CLI for local and CI use. The parser depends on core, the Tree-sitter runtime and the Rust, Python, C# and TypeScript grammar crates. Analysis depends on core and parser. It associates local bindings, identifies React relationships, calculates [versioned metrics](specifications/Metrics.md) and evaluates [local rules](specifications/Rules.md). It also resolves [repository dependencies](specifications/Metrics.md#repository-graph) over an explicit path table and evaluates [architecture policies](specifications/Rules.md#architecture-checks). The optional [duplication index](decisions/015-Anti-Pattern-Detection.md) lives in analysis and is scoped to one scan. The CLI depends on analysis and renders the [same report](specifications/Reporting.md#shared-result) available to Rust callers.
 
 The [additional local checks](decisions/016-Additional-Local-Rules.md) use the same parse, registry, report and gate contracts.
 
 [C# analysis](decisions/017-CSharp.md) receives project bytes as explicit inputs. The CLI reads files and Git blobs. Analysis reads bounded XML, indexes declarations and resolves type relationships after seeing every input. No project code or build logic runs.
+
+[Python analysis](decisions/018-Python.md) uses the nearest supplied `pyproject.toml` to scope module lookup. The parser supplies import spans. Analysis resolves them against the explicit path table.
 
 ## Ownership
 
@@ -62,5 +64,6 @@ For example, a TSX component calls an imported `useState` inside an `if`. The pa
 - [012 — Terminal reports and help](decisions/012-Terminal-Reports.md)
 - [013 — Complexity-only scans](decisions/013-Complexity-Only.md)
 - [014 — Built-in rule registry](decisions/014-Built-in-Rule-Registry.md)
+- [018 — Python source, stubs and imports](decisions/018-Python.md)
 
 When a decision changes, link the superseding record from the earlier one and update the affected tasks and specifications.

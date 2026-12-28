@@ -1,6 +1,6 @@
 # Symplex
 
-Symplex is a static analysis tool for Rust, TypeScript, TSX, and C#. It uses Tree-sitter to map symbols and dependencies, measure code complexity, and flag issues such as explicit TypeScript `any` annotations or conditional React state hooks. Run it locally to review findings or in CI to enforce quality rules against a Git or snapshot baseline.
+Symplex is a static analysis tool for Rust, TypeScript, TSX, C#, and Python. It uses Tree-sitter to map symbols and dependencies, measure code complexity, and flag issues such as explicit TypeScript `any` annotations or conditional React state hooks. Run it locally to review findings or in CI to enforce quality rules against a Git or snapshot baseline.
 
 ## Install from a release package
 
@@ -74,7 +74,7 @@ Run `symplex --help` for a quick start or `symplex scan --help` for options and 
 symplex scan . --local
 ```
 
-Replace `.` with any directory path to choose a different scan root. Symplex discovers `.rs`, `.ts`, `.tsx`, and `.cs` files and skips common dependency and build directories such as `node_modules` and `target`. The text report opens and closes with the result. Each file has a heading followed by its findings in source order. Look for `[BLOCKING]` to see which warnings failed a quality gate.
+Replace `.` with any directory path to choose a different scan root. Symplex discovers `.rs`, `.ts`, `.tsx`, `.cs`, `.py`, and `.pyi` files and skips common dependency and build directories such as `node_modules` and `target`. The text report opens and closes with the result. Each file has a heading followed by its findings in source order. Look for `[BLOCKING]` to see which warnings failed a quality gate.
 
 For example, a strict scan of a Git repository with two files and one blocking warning might print the following.
 
@@ -105,6 +105,18 @@ Local scans default to advisory mode. Check the summary for partial coverage eve
 | `1` | Quality gate failed |
 | `2` | Invalid invocation, configuration, or scan root, or a discovery limit was exceeded |
 | `3` | Required scan, comparison, or output could not complete |
+
+## Scan Python projects
+
+Python is included in standard scans. Symplex reads source, stubs and [project settings](docs/specifications/Metrics.md#python-projects) directly. Scanning requires no Python interpreter or installed packages.
+
+```sh
+symplex scan . --local --include '**/*.py' --include '**/*.pyi' --format json
+symplex scan . --local --include '**/*.py' --complexity-only
+symplex scan . --local --rule python.call-default=on --rule python.print-call=on
+```
+
+The [Python rules](docs/specifications/Rules.md#python-checks) include warnings for tuple assertions, identity comparisons with literals and raising `NotImplemented`. Generated files and stubs provide context without producing findings. The first scan that includes Python needs a [refreshed snapshot](docs/specifications/Quality-Gates.md#python-snapshots) if you compare against an older baseline. Git comparisons rescan both revisions automatically.
 
 ## Scan C# projects
 
@@ -138,7 +150,7 @@ Enable the God Class, magic value and duplication reviews together with this com
 symplex scan . --local --rule quality.god-class=on --rule quality.magic-values=on --rule quality.duplication=on
 ```
 
-The defaults require both more than 20 methods and combined complexity above 50, at least three uses of a literal per file, or at least 50 matching tokens per copy. Duplication follows consistent local renames and preserves literal values. C# and Rust each have their own comparison group. TS and TSX share one.
+The defaults require both more than 20 methods and combined complexity above 50, at least three uses of a literal per file, or at least 50 matching tokens per copy. Duplication follows consistent local renames and preserves literal values. Python, C# and Rust each have their own comparison group. TS and TSX share one.
 
 For a shared policy, use `symplex.json` at the scan root. This example promotes only the duplication review to a warning.
 

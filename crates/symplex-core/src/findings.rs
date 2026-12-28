@@ -17,6 +17,14 @@ macro_rules! rule_ids {
 }
 
 rule_ids! {
+    PythonAssertTuple => "python.assert-tuple",
+    PythonBareExcept => "python.bare-except",
+    PythonCallDefault => "python.call-default",
+    PythonLiteralIdentity => "python.literal-identity",
+    PythonMutableDefault => "python.mutable-default",
+    PythonPrintCall => "python.print-call",
+    PythonRaiseNotImplemented => "python.raise-not-implemented",
+    PythonSingletonComparison => "python.singleton-comparison",
     CSharpAsyncVoid => "csharp.async-void",
     CSharpBrokenNullChain => "csharp.broken-null-chain",
     CSharpHttpClientLoop => "csharp.http-client-loop",

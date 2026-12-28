@@ -132,7 +132,7 @@ pub struct Report {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
-/// Include `.csproj` paths as additional inputs to constrain C# resolution.
+/// Include `.csproj` or `pyproject.toml` paths for C# or Python project resolution.
 /// Their bytes are parsed as project metadata and never as source code.
 /// The engine accesses only supplied inputs, including for relative references.
 pub fn scan<'a>(
@@ -141,16 +141,19 @@ pub fn scan<'a>(
 ) -> Result<Report, DuplicateInput> {
     let inputs = graph::ordered(inputs)?;
     let mut builder = graph::Builder::new(inputs.iter().filter_map(|(path, input)| {
-        (!matches!(input, ScanInput::Excluded) && !path.as_str().ends_with(".csproj"))
-            .then_some(path)
+        (!matches!(input, ScanInput::Excluded) && !metadata(path)).then_some(path)
     }));
     let mut results = Results::default();
     let mut duplicates = policy.duplication.map(crate::duplication::Index::new);
-    for (path, input) in &inputs {
-        if path.as_str().ends_with(".csproj") {
-            results.records.push(builder.csharp.project(path, *input));
-            continue;
-        }
+    for (path, input) in inputs.iter().filter(|(path, _)| metadata(path)) {
+        let record = if path.as_str().ends_with(".csproj") {
+            builder.csharp.project(path, *input)
+        } else {
+            builder.python.project(path, *input)
+        };
+        results.records.push(record);
+    }
+    for (path, input) in inputs.iter().filter(|(path, _)| !metadata(path)) {
         match process(
             path,
             *input,
@@ -166,6 +169,10 @@ pub fn scan<'a>(
         results.finish_duplicates(index);
     }
     results.finish(builder, policy)
+}
+
+fn metadata(path: &LogicalPath) -> bool {
+    path.as_str().ends_with(".csproj") || path.as_str().rsplit('/').next() == Some("pyproject.toml")
 }
 
 impl Results {
@@ -186,7 +193,7 @@ impl Results {
         let nodes = coverage
             .inputs()
             .iter()
-            .filter(|r| r.status != InputStatus::Excluded && !r.path.as_str().ends_with(".csproj"));
+            .filter(|r| r.status != InputStatus::Excluded && !metadata(&r.path));
         let graph = builder.finish(Coverage::new(nodes.cloned())?);
         apply_policy(&graph, policy, &mut findings);
         Ok(Report {

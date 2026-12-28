@@ -26,6 +26,8 @@ For `if a && b { if c { work() } }` inside a Rust function, cyclomatic complexit
 - A match or switch contributes one control structure for nesting and cognitive scoring. Cyclomatic scoring counts cases individually. A bare Rust wildcard contributes no pattern test. Other written patterns count once per arm, without type inference. A guard adds its own conditional test nested in the match. TypeScript default clauses add no test.
 - Each `&&` or `||` in a binary expression or Rust let chain contributes one cyclomatic decision. Only explicit predicates on branches, loops, ternaries and guards contribute to the logical maximum and cognitive Boolean runs. Group operators by their nearest condition in source order, ignoring parentheses. In `a && (b && c || d) && e` there are four operators and three runs. In `<div>{ok && <Card/>}</div>` the expression adds one decision, zero runs and zero control depth. Neither closure delimiters nor Rust double borrows are Boolean operators.
 
+Python measures functions, methods, async functions and lambdas independently. Skip the initial `self` or `cls` receiver of a method and the `/` and `*` parameter separators. Count `if`, `elif`, loops, comprehension loops and filters, `except`, conditional expressions, `and` and `or` decisions. A match adds cognitive control. Count non-wildcard cases and guarded cases for cyclomatic complexity, with one more test per guard. A nested `if a and b` followed by an inner `if a` scores 4 cyclomatic and 4 cognitive.
+
 C# counts methods and constructors with bodies, operators, explicit accessors, expression bodies, local functions, lambdas and anonymous delegates. Top-level statements form one entry point. Switch statements and expressions add one cognitive control. Count non-default cases and non-discard arms separately for cyclomatic complexity. Guards and catch filters add a test. Null propagation and coalescing add no branch. The [C# fixtures](../../crates/symplex-analysis/tests/csharp.rs) include the same hand-scored nested condition as the Rust and TypeScript examples.
 
 ## Maintainability
@@ -39,6 +41,7 @@ Classify grammar tokens by exact spelling after trimming surrounding whitespace.
 | Dialect | Operands | Operators and example counts `(n1, n2, N1, N2)` |
 | --- | --- | --- |
 | All | Identifiers, property and type names, numbers, Booleans and quoted strings | Remaining keywords and symbols except the separators below. `a = b + a; b = a;` gives `(2, 2, 3, 5)`. |
+| Python | Identifiers, integers, floats, strings, Boolean literals and `None` | Two assignments `a = 1` and `b = 2` give `(1, 4, 2, 4)`. |
 | C# | Predefined types, names, ordinary, raw and verbatim literals | `a = 1; b = 2;` gives `(1, 4, 2, 4)`. Semicolons are separators. |
 | Rust | Primitive types, fields, metavariables, `self`, `super`, `crate`, character and raw string literals | Includes `fn`, `let`, `::`, `->` and `?`. `fn f() { let x = x + 1; x?; }` gives `(5, 3, 5, 5)`. Macro tokens are lexical only. |
 | TypeScript | Predefined types, `this`, `super`, `null`, `undefined`, regex literals and individual template text or escape fragments | Includes `=>`, `?.`, `??` and the template substitution opener. `foo?.x ?? "//text";` gives `(2, 3, 2, 3)`. |
@@ -62,7 +65,7 @@ For the two assignments above on separate code lines with no callables, `V = 16`
 
 ### Resolution
 
-Use the supplied case-sensitive logical paths and, for C#, any supplied project metadata. A confirmed edge points from importer to dependency. Order pairs by those two paths. Keep all distinct source sites in byte order, counting a shared specifier once per statement. Each site identifies the Rust module name, Rust use argument or quoted TypeScript source. See the [resolution fixtures](../../crates/symplex-analysis/tests/graph.rs).
+Use the supplied case-sensitive logical paths and, for C# and Python, any supplied project metadata. A confirmed edge points from importer to dependency. Order pairs by those two paths. Keep all distinct source sites in byte order, counting a shared specifier once per statement. Each site identifies the Rust module name, Rust use argument or quoted TypeScript source. See the [resolution fixtures](../../crates/symplex-analysis/tests/graph.rs).
 
 - **TypeScript and TSX.** Use static import and re-export sources, including type-only imports. Normalize relative `.` and `..` segments within the supplied root. Match explicit `.ts` and `.tsx` paths exactly. For `./x`, try `x.ts`, `x.tsx`, `x/index.ts` and `x/index.tsx` together. Directory-only paths try the two index files. Multiple hits are ambiguous. Bare packages including `@scope/pkg` are external. Alias forms such as `@/`, `~/` and `#`, absolute paths, root escapes, escapes in strings and query suffixes are unsupported.
 - **Rust modules.** For a file-level `mod x;`, try `x.rs` and `x/mod.rs`. Start beside `lib.rs`, `main.rs` and `mod.rs`, or under the importing file's stem for another Rust file. Inline modules create no file edge. Inline names and explicit path overrides rule out the corresponding conventional file targets, including for imports in other files. Nested file declarations and path overrides remain unsupported.
@@ -85,3 +88,9 @@ Use `scan` with `.csproj` and `.cs` paths for project context. `dependency_graph
 SDK projects own source beneath their directory by default. Honor literal `Compile Include`, `Compile Remove`, disabled default compile items and unconditional direct `ProjectReference` paths within the supplied root. A reference with `ReferenceOutputAssembly=false` grants no visibility. Either path separator works. Do not infer transitive references, evaluate conditions or expand MSBuild properties, globs or imports. Unsupported settings, missing project references and overlapping membership can leave links unresolved. Standalone files can link to uniquely identified standalone declarations.
 
 The resolver uses structural evidence. It does not infer arbitrary call targets, load assemblies or resolve packages. Fully qualified external `System` references may be classified as external. Other missing types can remain unresolved. Cycles and forbidden pairs use confirmed file edges.
+
+### Python projects
+
+Use `scan` with `.py`, `.pyi` and optional `pyproject.toml` inputs. The nearest supplied project directory scopes imports. With no project, use the scan root. Search the project directory and `src/` by default. Explicit setuptools `package-dir` with an empty key or `packages.find.where` replaces those defaults. Accept up to 64 distinct literal roots of at most 4096 bytes each within the project. Malformed or unsupported root settings fail metadata coverage.
+
+Resolve absolute and dotted relative imports to a module or package initializer. For `from package import name`, try the submodule before the parent. Prefer source over a stub with the same stem. Suppress same-file edges. Keep conflicting candidates, missing targets and out-of-package relative paths unresolved. Recognize common standard library modules as external when no local candidate exists. No runtime imports, path mutation, build hooks, package installation or cross-project guesses.

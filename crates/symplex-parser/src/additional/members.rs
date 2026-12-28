@@ -30,7 +30,7 @@ impl Facts {
                 }
             }
             "program" | "source_file" => self.module(node, node, text, scope)?,
-            "mod_item" | "internal_module" | "module" => {
+            "mod_item" | "internal_module" | "module" if node.parent().is_some() => {
                 if let Some(body) = node.child_by_field_name("body") {
                     self.module(node, body, text, scope)?
                 }

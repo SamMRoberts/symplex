@@ -94,6 +94,7 @@ fn reference(
 
 fn member(node: Node<'_>) -> Option<(Node<'_>, Node<'_>)> {
     let (field, receiver) = match node.kind() {
+        "attribute" => ("attribute", "object"),
         "field_expression" => ("field", "value"),
         "member_access_expression" => ("name", "expression"),
         "member_expression" => ("property", "object"),

@@ -40,6 +40,21 @@ For unused code, restrict suggestions to simple private bindings in complete fil
 
 **Magic values.** Group exact source spellings, so number and string tokens, quote styles and numeric formats stay distinct. Report the first location, occurrence count and all spans. Exclude common zero and unit values, empty strings, direct named constant initializers, import paths, JSX text and attributes, and recognizable logging calls. Context filtering is syntactic. Custom logging wrappers, translation helpers and unrelated values with the same spelling can still match.
 
+## Python checks
+
+| Stable ID | Default | Evidence and limits |
+| --- | --- | --- |
+| `python.assert-tuple` | Warning | A nonempty tuple used as the assertion condition is truthy. Use the two-argument assertion form for a message. |
+| `python.literal-identity` | Warning | A single `is` or `is not` comparison uses a number, string or mutable collection literal. Comparisons to `None` stay clear. |
+| `python.raise-not-implemented` | Warning | A direct raise of the unshadowed `NotImplemented` sentinel should use an exception such as `NotImplementedError`. |
+| `python.bare-except` | Review | An untyped handler can swallow interrupts. A typed broad catch uses the optional shared catch-all check. |
+| `python.mutable-default` | Review | A collection literal, comprehension or recognized built-in collection constructor provides a shared parameter default. |
+| `python.singleton-comparison` | Review | A single equality or inequality comparison to `None` can invoke user-defined comparison logic. |
+| `python.call-default` | Off | Review calls evaluated at definition time. Recognized mutable constructors have their own rule. |
+| `python.print-call` | Off | Review direct calls to an unshadowed `print`. Explicit stream and logging methods stay clear. |
+
+Use `--rule ID=on` to enable an optional review and `--severity ID=warning` to promote it. Shared evidence includes pass-only handlers, unreachable code, parameter use, adjacent assignments, mutable globals, direct recursion, literal dictionary keys, credentials and imported blocking calls in async functions. Count public functions and classes by names without a leading underscore. Count distinct direct `self` fields initialized in `__init__`. See the [Python fixtures](../../crates/symplex-analysis/tests/python.rs).
+
 ## C# checks
 
 [CS16–CS24](../Development-Plan.md#cs-c-parsing-and-analysis) reuse the standard limits, applicable shared checks, optional duplication and confirmed architecture rules. Empty catches use `quality.empty-handler`. Typed and filtered catches stay clear of the optional catch-all check. Synchronous waits on recognizable tasks and thread sleeps in async bodies use `quality.blocking-async`. Mutable static fields use `quality.global-mutable-state`. TypeScript, React and Rust checks remain specific to their languages.
@@ -111,7 +126,7 @@ Shared mutable default arguments remain deferred. Rust has no default arguments 
 
 ## Structural duplication
 
-Use repository `scan` for same-file and cross-file copies. The single-buffer `check` has no duplication index. Compare C# with C#, Rust with Rust and TypeScript with TSX. Analyze callable bodies, expression bodies and runs of consecutive sibling statements in intact blocks. Count keywords, names, operators, literals and punctuation. For example, `let total = price * tax;` contributes seven tokens. Block delimiters surrounding the selected run stay outside it. Ignore comments and formatting between tokens.
+Use repository `scan` for same-file and cross-file copies. The single-buffer `check` has no duplication index. Compare Python with Python, C# with C#, Rust with Rust and TypeScript with TSX. Analyze callable bodies, expression bodies and runs of consecutive sibling statements in intact blocks. Count keywords, names, operators, literals and punctuation. For example, `let total = price * tax;` contributes seven tokens. Block delimiters surrounding the selected run stay outside it. Ignore comments and formatting between tokens.
 
 Verify each candidate with a fresh one-to-one correspondence of known parameters and simple local bindings. Keep operators, literal spellings, properties, call targets and unresolved names distinct. An altered literal interrupts that run. Prefer longer non-overlapping matches and emit one finding per selected occurrence with one peer location. Similar boilerplate can be intentional. Destructuring, ambiguous binding and dialect-specific syntax can prevent a match.
 
@@ -119,7 +134,7 @@ The repository index accepts up to 1,000,000 input tokens from files with eligib
 
 ## General quality
 
-Each rule supports Rust, TypeScript, TSX and C# and requires a reliable [version 1 callable measurement](Metrics.md#per-callable). Each has warning severity and high confidence. The primary span and owner both identify the measured callable, including anonymous callbacks. Evidence contains the value, configured limit and direction (`Maximum`). Only values strictly above an enabled limit trigger. Unavailable scores produce no finding. See the [boundary tests](../../crates/symplex-analysis/tests/limits.rs).
+These rules support Rust, TypeScript, TSX, C# and Python. Each requires a reliable [version 1 callable measurement](Metrics.md#per-callable). Each has warning severity and high confidence. The primary span and owner both identify the measured callable, including anonymous callbacks. Evidence contains the value, configured limit and direction (`Maximum`). Only values strictly above an enabled limit trigger. Unavailable scores produce no finding. See the [boundary tests](../../crates/symplex-analysis/tests/limits.rs).
 
 | ID | Measure and risk | Review consideration and remedy |
 | --- | --- | --- |
@@ -147,7 +162,7 @@ React checks use named imports, aliases, and default or namespace members. A con
 
 ## Architecture checks
 
-**Implemented in F3.** Call [`graph.check_architecture(&policy)`](../../crates/symplex-analysis/src/graph/architecture.rs) on a [dependency graph](Metrics.md#repository-graph). `ArchitecturePolicy::default()` checks cycles and has no forbidden pairs. Both support Rust, TS, TSX and C# and produce high-confidence warnings based on confirmed structural edges. An unresolved alias, ambiguous candidate, external package or speculative call cannot establish a violation. Check graph coverage separately.
+**Implemented in F3.** Call [`graph.check_architecture(&policy)`](../../crates/symplex-analysis/src/graph/architecture.rs) on a [dependency graph](Metrics.md#repository-graph). `ArchitecturePolicy::default()` checks cycles and has no forbidden pairs. Both support Rust, TS, TSX, C# and Python. They produce high-confidence warnings based on confirmed structural edges. An unresolved alias, ambiguous candidate, external package or speculative call cannot establish a violation. Check graph coverage separately.
 
 | Stable architecture ID | Required evidence | Risk, limits and remediation |
 | --- | --- | --- |

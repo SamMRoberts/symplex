@@ -18,6 +18,7 @@ Invalid UTF-8 produces a file-level `InvalidUtf8` diagnostic before span constru
 | --- | --- | --- |
 | `.rs` | Rust | A generic function and two methods with the same name in different implementations |
 | `.ts` | TypeScript | A type assertion such as `<User>value` and an exported arrow function |
+| `.py`, `.pyi` | Python | Decorated async methods, aliases, relative imports, comprehensions, lambdas and type stubs |
 | `.cs` | C# | File-scoped namespaces, partial classes, records, local functions and lambdas |
 | `.tsx` | TSX | A component returning `<User />` and a hook call |
 
@@ -34,6 +35,8 @@ Use [`symplex_analysis::analyze(LogicalPath, &[u8])`](../../crates/symplex-analy
 ### Declarations and scopes
 
 The declaration span identifies a declaration within one input. Follow `scope` to the enclosing declaration span to reconstruct the qualified name. Rust implementations use the written type as their name, so `impl A` and `impl B` can both declare `run`. The signature ends before the body, with trailing whitespace removed. Bodyless items use the entire declaration. Visibility records explicit Rust, C# and TypeScript modifiers.
+
+Python records classes, functions, methods and first simple assignment declarations. Decorated methods keep their class scope. Function and lambda scopes contain parameter and local bindings across branches. Comprehensions have a separate lexical extent. Calls record direct, attribute and dynamic forms. An import records each specifier with its module and optional alias. Future features introduce no local binding. See [Python projects](Metrics.md#python-projects) for import resolution.
 
 C# maps namespaces to modules, records to classes, fields and properties to variable records, and constructors and operators to methods. Explicit accessors, local functions and lambdas retain their own execution boundaries. A `using` directive records the target and optional alias. Method overloads may share a name. Binding candidates alone do not identify a runtime target. See [project resolution](Metrics.md#c-projects).
 

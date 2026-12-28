@@ -110,3 +110,7 @@ Validate inputs first. In CI, incomplete coverage takes precedence over a violat
 The snapshot policy records `csharp: 1` when C# files are selected. This includes generated files, clean scans and complexity-only scans. An unmarked snapshot cannot establish prior coverage of C#. A comparison returns `incompatible_snapshot` with exit 3 and leaves the gate unevaluated and snapshot untouched. This also applies when adding the first C# file.
 
 Review a complete scan and use `symplex scan . --write-baseline review.json` with matching settings, or use `--git REV` to rescan both revisions. Removing the last C# input still allows comparison against a marked snapshot. Otherwise compatible older snapshots continue working without C# inputs. C# callable identity includes signature evidence so moving overloaded methods preserves their scores for comparison. Signature edits can change identity.
+
+## Python snapshots
+
+Python has an independent `python` policy marker with value 1. Selecting any Python source or stub requires a marked snapshot even under `--complexity-only` or with Python rules disabled. Comparing an older snapshot returns `incompatible_snapshot` and exit 3 without rewriting it. Review a complete scan and explicitly write a fresh baseline with matching settings, or use a Git baseline. After removing the last Python input, compare against a marked snapshot with its Python policy still validated. Otherwise compatible Rust, TypeScript, TSX and C# snapshots continue to work when Python is absent.

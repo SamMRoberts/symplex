@@ -124,6 +124,14 @@ fn blocking(
         (ImportKind::Namespace | ImportKind::Default, Some(_), _) => name,
         _ => return Ok(false),
     };
+    if ctx.analysis.language == Language::Python {
+        return Ok(matches!(
+            (module, method),
+            ("time", "sleep")
+                | ("requests", "get" | "post" | "put" | "delete" | "request")
+                | ("subprocess", "run" | "call" | "check_output" | "check_call")
+        ));
+    }
     Ok(matches!(
         (module.trim_start_matches("node:"), method),
         (

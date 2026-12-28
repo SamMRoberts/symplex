@@ -99,3 +99,7 @@ cargo test --locked -p symplex-cli --test baselines csharp
 ```
 
 Check a mixed tree without .NET on PATH. Confirm generated declarations resolve dependencies without producing findings. Compare Git revisions with identical source and a changed project reference. Keep the historical snapshot fixture byte-identical. Check that ambiguous references, damaged syntax and invalid metadata are distinguished.
+
+## Python regression coverage
+
+Run `cargo test --locked -p symplex-analysis --test python` for syntax recovery, scores, project roots, graph ambiguity, duplicate blocks and rule counterexamples. Run `cargo test --locked -p symplex-cli --test baselines python` for Git inputs, snapshots and gate behavior. Include a smoke scan with an empty executable search path to verify interpreter independence.

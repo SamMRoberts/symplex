@@ -40,6 +40,7 @@ pub enum Language {
     TypeScript,
     Tsx,
     CSharp,
+    Python,
 }
 
 impl Language {
@@ -52,6 +53,7 @@ impl Language {
             .extension()
             .and_then(|s| s.to_str())
         {
+            Some("py" | "pyi") => Ok(Self::Python),
             Some("cs") => Ok(Self::CSharp),
             Some("rs") => Ok(Self::Rust),
             Some("ts") => Ok(Self::TypeScript),
@@ -62,6 +64,7 @@ impl Language {
 
     fn grammar(self) -> tree_sitter::Language {
         match self {
+            Self::Python => tree_sitter_python::LANGUAGE.into(),
             Self::CSharp => tree_sitter_c_sharp::LANGUAGE.into(),
             Self::Rust => tree_sitter_rust::LANGUAGE.into(),
             Self::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
@@ -105,7 +108,11 @@ impl fmt::Display for ParseError {
                 )
             }
             Self::UnsupportedExtension(path) => {
-                write!(f, "{:?}: expected .rs, .ts, .tsx or .cs", path.as_str())
+                write!(
+                    f,
+                    "{:?}: expected .rs, .ts, .tsx, .cs, .py or .pyi",
+                    path.as_str()
+                )
             }
             Self::Grammar(path, lang) => {
                 write!(f, "{:?}: cannot load {lang:?} grammar", path.as_str())
@@ -125,7 +132,7 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// Select a grammar by exact extension (`.rs`, `.ts`, `.tsx` or `.cs`) and parse once.
+/// Select a grammar by exact extension (`.rs`, `.ts`, `.tsx`, `.cs`, `.py` or `.pyi`) and parse once.
 /// Invalid UTF-8 yields [`InputStatus::Failed`] without spans. Recovered syntax
 /// yields [`InputStatus::Incomplete`] with diagnostics and available identifiers.
 ///
@@ -234,7 +241,7 @@ fn parse_with_query(
     let diagnostics = recovery_diagnostics(root, source).map_err(invalid_span)?;
     let identifiers = capture_identifiers(&query, root, source).map_err(invalid_span)?;
     collect(root, source, language).map_err(invalid_span)?;
-    let status = if root.has_error() {
+    let status = if root.has_error() || !diagnostics.is_empty() {
         InputStatus::Incomplete
     } else {
         InputStatus::Complete
@@ -271,25 +278,28 @@ fn checked_span(node: Node<'_>, source: &str) -> Result<ByteSpan, SpanError> {
     ByteSpan::new(source, node.start_byte(), node.end_byte())
 }
 
+fn syntax_issue(node: Node<'_>, python: bool) -> Option<DiagnosticCode> {
+    if node.is_missing() || (python && symbols::python::empty_suite(node)) {
+        return Some(DiagnosticCode::MissingToken);
+    }
+    node.is_error().then_some(DiagnosticCode::UnexpectedSyntax)
+}
+
 fn recovery_diagnostics(root: Node<'_>, source: &str) -> Result<Vec<Diagnostic>, SpanError> {
     let mut diagnostics = Vec::new();
-    // Walk only damaged subtrees, including anonymous punctuation. An explicit
-    // cursor keeps source nesting off the Rust call stack.
+    // Python can have empty suites without an ERROR or MISSING node.
+    // Other grammars only require walking damaged subtrees.
+    let python = root.kind() == "module";
     let mut cursor = root.walk();
     loop {
         let node = cursor.node();
-        if node.is_missing() || node.is_error() {
-            let code = if node.is_missing() {
-                DiagnosticCode::MissingToken
-            } else {
-                DiagnosticCode::UnexpectedSyntax
-            };
+        if let Some(code) = syntax_issue(node, python) {
             diagnostics.push(Diagnostic {
                 code,
                 span: Some(checked_span(node, source)?),
             });
         }
-        if node.has_error() && cursor.goto_first_child() {
+        if (python || node.has_error()) && cursor.goto_first_child() {
             continue;
         }
         while !cursor.goto_next_sibling() {
@@ -323,6 +333,7 @@ mod tests {
             ("empty.rs", Language::Rust),
             ("empty.ts", Language::TypeScript),
             ("empty.tsx", Language::Tsx),
+            ("empty.py", Language::Python),
         ] {
             let path = LogicalPath::new(file).unwrap();
             let error =

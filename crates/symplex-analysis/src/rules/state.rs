@@ -105,10 +105,10 @@ pub(super) fn unused_parameter(ctx: &mut SyntaxContext<'_>) -> Result<(), SpanEr
 
 fn direct_target(ctx: &SyntaxContext<'_>, w: &Write) -> Option<ByteSpan> {
     if w.declaration {
-        Some(w.name)
-    } else {
-        ctx.target(w.name)
+        return Some(w.name);
     }
+    ctx.target(w.name)
+        .or_else(|| (ctx.analysis.language == Language::Python).then_some(w.name))
 }
 
 pub(super) fn overwritten_assignment(ctx: &mut SyntaxContext<'_>) -> Result<(), SpanError> {

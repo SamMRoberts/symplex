@@ -21,6 +21,10 @@ impl<'a> Paths<'a> {
         Self(paths.map(|path| (path.as_str(), path)).collect())
     }
 
+    pub(super) fn get(&self, key: &str) -> Option<&LogicalPath> {
+        self.0.get(key).copied()
+    }
+
     fn unique(&self, candidates: &[String]) -> Resolution {
         let mut matches = candidates.iter().filter_map(|key| self.0.get(key.as_str()));
         match (matches.next(), matches.next()) {

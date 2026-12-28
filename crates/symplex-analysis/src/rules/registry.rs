@@ -238,6 +238,70 @@ impl Rule for GraphRule {
 // Register each built-in once, grouped by the input its check needs.
 pub(super) static SYNTAX: &[SyntaxRule] = &[
     SyntaxRule {
+        id: RuleId::PythonAssertTuple,
+        check: super::python::assert_tuple,
+        option: SyntaxOption::Toggle(|o| &mut o.python_assert_tuple),
+        metadata: RuleMetadata::warning(
+            "A nonempty tuple is always truthy. Use assert condition, message without surrounding parentheses.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonBareExcept,
+        check: super::python::bare_except,
+        option: SyntaxOption::Toggle(|o| &mut o.python_bare_except),
+        metadata: RuleMetadata::review(
+            "A bare except also catches process exits and interrupts. Catch the expected exception types.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonCallDefault,
+        check: super::python::call_default,
+        option: SyntaxOption::Toggle(|o| &mut o.python_call_default),
+        metadata: RuleMetadata::review(
+            "A default call runs at definition time. Check whether each invocation needs a fresh result.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonLiteralIdentity,
+        check: super::python::literal_identity,
+        option: SyntaxOption::Toggle(|o| &mut o.python_literal_identity),
+        metadata: RuleMetadata::warning(
+            "Identity comparison with a literal can depend on object reuse. Compare values with == or !=.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonMutableDefault,
+        check: super::python::mutable_default,
+        option: SyntaxOption::Toggle(|o| &mut o.python_mutable_default),
+        metadata: RuleMetadata::review(
+            "A mutable default is shared across calls. Use a sentinel and create the collection inside the function.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonPrintCall,
+        check: super::python::print_call,
+        option: SyntaxOption::Toggle(|o| &mut o.python_print_call),
+        metadata: RuleMetadata::review(
+            "This print call writes directly to a stream. Check whether it is intentional output or debugging.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonRaiseNotImplemented,
+        check: super::python::raise_not_implemented,
+        option: SyntaxOption::Toggle(|o| &mut o.python_raise_not_implemented),
+        metadata: RuleMetadata::warning(
+            "Raising the NotImplemented sentinel causes a TypeError. Raise NotImplementedError or return the sentinel.",
+        ),
+    },
+    SyntaxRule {
+        id: RuleId::PythonSingletonComparison,
+        check: super::python::singleton_comparison,
+        option: SyntaxOption::Toggle(|o| &mut o.python_singleton_comparison),
+        metadata: RuleMetadata::review(
+            "Equality with None can invoke custom comparison code. Consider is None or is not None.",
+        ),
+    },
+    SyntaxRule {
         id: RuleId::CSharpAsyncVoid,
         check: super::csharp::async_void,
         option: SyntaxOption::Toggle(|o| &mut o.csharp_async_void),
