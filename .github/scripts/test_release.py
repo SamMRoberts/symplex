@@ -60,7 +60,7 @@ class EventTests(unittest.TestCase):
         builds = json.loads(values["builds"])
         self.assertEqual(
             [(b["target"], b["runner"]) for b in builds if b["target"].startswith("macos-")],
-            [("macos-arm64", "macos-latest")],
+            [("macos-arm64", "macos-latest-xlarge")],
         )
         self.assertEqual(len(builds), 4)
         for build in builds:
